@@ -57,7 +57,7 @@ function KeyboardShortcuts() {
 
 function AppShell() {
   return (
-    <div className="flex h-screen w-full min-w-0 max-w-none overflow-hidden bg-dos-bg">
+    <div className="dos-app-shell flex h-screen w-full min-w-0 max-w-none overflow-hidden">
       <Sidebar />
       <div className="flex min-h-0 min-w-0 flex-1 basis-0 flex-col overflow-hidden">
         <Topbar />

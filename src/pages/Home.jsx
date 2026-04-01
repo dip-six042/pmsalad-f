@@ -18,7 +18,7 @@ import AssistantFab from '../components/AssistantFab';
 import ClockWidget from '../components/ClockWidget';
 import WorkspaceScopeToggle from '../components/WorkspaceScopeToggle';
 
-const CARD_SHELL = 'rounded-xl border border-[#f1dde6] bg-white p-5 shadow-sm';
+const CARD_SHELL = 'rounded-xl border border-dos-border bg-dos-surface p-5 shadow-sm';
 
 const STATUS_CONFIG = {
   blocked:            { icon: AlertTriangle, color: 'text-dos-danger',  bg: 'bg-dos-danger/10',  label: 'Blocked' },
@@ -39,7 +39,7 @@ function memberInitial(name) {
 function WaitingAvatar({ name }) {
   return (
     <span
-      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#e8dbe1] bg-[#f5f0f3] text-xs font-semibold text-dos-text"
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-dos-border bg-dos-surface2 text-xs font-semibold text-dos-text"
       aria-hidden
     >
       {memberInitial(name)}
@@ -90,7 +90,7 @@ function FocusStatusPill({ node }) {
   }
   const label = (STATUS_CONFIG[homeNodeStatusKey(node.status)] || STATUS_CONFIG.in_progress).label;
   return (
-    <span className="shrink-0 rounded-full border border-[#e8dbe1] bg-[#faf8fa] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-dos-muted">
+    <span className="shrink-0 rounded-full border border-dos-border bg-dos-surface2 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-dos-muted">
       {label}
     </span>
   );
@@ -103,9 +103,9 @@ function formatNodeStatusLabel(status) {
 
 function StatCard({ label, value, sub, color = 'text-dos-text', icon: Icon }) {
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-[#f1dde6] bg-white px-4 py-3 shadow-sm">
+    <div className="flex items-center gap-3 rounded-xl border border-dos-border bg-dos-surface px-4 py-3 shadow-sm">
       {Icon && (
-        <div className="w-9 h-9 rounded-xl bg-[#fff5f8] flex items-center justify-center shrink-0">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-dos-accent2/15">
           <Icon size={16} className={color} />
         </div>
       )}
@@ -251,7 +251,7 @@ function StandupCard({ userId, nodes, members }) {
           <button
             type="button"
             onClick={copySummary}
-            className="w-full flex items-center justify-center gap-2 rounded-lg border border-[#f1dde6] py-2.5 text-xs text-dos-muted hover:bg-[#fff7fa] hover:text-dos-text transition-colors"
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-dos-border py-2.5 text-xs text-dos-muted transition-colors hover:bg-dos-accent/5 hover:text-dos-text"
           >
             <Copy size={14} />
             Copy to clipboard
@@ -411,18 +411,18 @@ export default function Home() {
                   </Link>
                 </div>
                 {myNodes.length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-[#ead5df] bg-[#faf8fa] py-8 text-center text-sm text-dos-muted">
+                  <div className="rounded-lg border border-dashed border-dos-border bg-dos-surface2 py-8 text-center text-sm text-dos-muted">
                     No nodes assigned to you
                   </div>
                 ) : !focusPrimaryTask ? (
-                  <div className="rounded-lg border border-dashed border-[#ead5df] bg-[#faf8fa] py-8 text-center text-sm text-dos-muted">
+                  <div className="rounded-lg border border-dashed border-dos-border bg-dos-surface2 py-8 text-center text-sm text-dos-muted">
                     No blocked or in-progress tasks in focus
                   </div>
                 ) : (
                   <button
                     type="button"
                     onClick={() => openDrawer(focusPrimaryTask.id)}
-                    className="flex w-full items-center justify-between gap-4 rounded-xl border border-[#f1dde6] bg-[#faf8fa] px-4 py-3.5 text-left transition-colors hover:border-[#ead5df] hover:bg-[#fff7fa]"
+                    className="flex w-full items-center justify-between gap-4 rounded-xl border border-dos-border bg-dos-surface2 px-4 py-3.5 text-left transition-colors hover:border-dos-accent/25 hover:bg-dos-accent/5"
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-3">
                       {focusPrimaryTask.status === 'blocked' || daysPastDue(focusPrimaryTask) > 0 ? (
@@ -450,7 +450,7 @@ export default function Home() {
                   </div>
                 </div>
                 {dependOnMe.length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-[#ead5df] bg-[#faf8fa] py-8 text-center text-sm text-dos-muted">
+                  <div className="rounded-lg border border-dashed border-dos-border bg-dos-surface2 py-8 text-center text-sm text-dos-muted">
                     No upstream work waiting on you right now
                   </div>
                 ) : (
@@ -461,7 +461,7 @@ export default function Home() {
                       return (
                         <div
                           key={n.id}
-                          className="rounded-xl border border-[#f1dde6] bg-white p-4 shadow-sm"
+                          className="rounded-xl border border-dos-border bg-dos-surface p-4 shadow-sm"
                         >
                           <div className="mb-3 flex items-start justify-between gap-3">
                             <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -504,7 +504,7 @@ export default function Home() {
                       <Link
                         key={item.path}
                         to={item.path}
-                        className="flex items-center gap-3 px-3 py-2.5 rounded-lg border border-transparent hover:border-[#f5e0e8] hover:bg-[#fff7fa] transition-all group"
+                        className="group flex items-center gap-3 rounded-lg border border-transparent px-3 py-2.5 transition-all hover:border-dos-accent/15 hover:bg-dos-accent/5"
                       >
                         <Icon size={15} className="text-dos-muted group-hover:text-dos-accent transition-colors shrink-0" />
                         <div className="flex-1 min-w-0">
@@ -541,7 +541,7 @@ export default function Home() {
                     </div>
                   ))}
                 </div>
-                <div className="mt-5 pt-4 border-t border-[#f1dde6] text-xs text-dos-muted">
+                <div className="mt-5 border-t border-dos-border pt-4 text-xs text-dos-muted">
                   {workspaceRole === WORKSPACE_ROLE.CONTRIBUTOR
                     ? `${myNodes.length} node${myNodes.length !== 1 ? 's' : ''} assigned to you · ${members.length} team members`
                     : `${nodes.length} total nodes · ${members.length} team members`}

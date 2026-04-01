@@ -1,10 +1,8 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Search, Bell, ChevronDown } from 'lucide-react';
+import React from 'react';
+import { Search, Bell } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useDummyData } from '../data/useDummyData';
-import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
-import { clearSession } from '../lib/apiClient';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 
 const ROUTE_LABELS = {
   '/': 'Home',
@@ -24,77 +22,6 @@ const ROUTE_LABELS = {
   '/governance/audit': 'Audit Log',
   '/system/settings': 'Settings',
 };
-
-function UserMenu({ currentUserId, members, workspaceRoleLabel }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
-  const navigate = useNavigate();
-  const current = members.find((m) => m.id === currentUserId) || members[0];
-
-  function logout() {
-    clearSession();
-    setOpen(false);
-    navigate('/login');
-  }
-
-  useEffect(() => {
-    function onClick(e) { if (!ref.current?.contains(e.target)) setOpen(false); }
-    document.addEventListener('mousedown', onClick);
-    return () => document.removeEventListener('mousedown', onClick);
-  }, []);
-
-  if (!current) {
-    return (
-      <button
-        type="button"
-        onClick={logout}
-        className="rounded-lg px-2 py-1.5 text-xs text-dos-muted hover:bg-dos-surface2 hover:text-dos-text"
-      >
-        Log out
-      </button>
-    );
-  }
-
-  const initials = (current.name || '?')
-    .split(' ')
-    .map((p) => p[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase() || '?';
-
-  return (
-    <div className="relative" ref={ref}>
-      <button
-        onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-dos-surface2 transition-all"
-      >
-        <div className="w-7 h-7 rounded-full bg-dos-accent/20 border border-dos-accent/30 flex items-center justify-center text-xs font-semibold text-dos-accent">
-          {initials}
-        </div>
-        <div className="hidden sm:block text-left">
-          <div className="text-xs font-medium text-dos-text leading-tight">{current.name}</div>
-          <div className="text-[10px] text-dos-muted leading-tight capitalize">{current.job_title || current.role || '—'}</div>
-          {workspaceRoleLabel && (
-            <div className="text-[9px] text-dos-accent/90 leading-tight">{workspaceRoleLabel}</div>
-          )}
-        </div>
-        <ChevronDown size={13} className="text-dos-muted" />
-      </button>
-
-      {open && (
-        <div className="absolute right-0 top-full mt-1.5 w-56 bg-dos-surface border border-dos-border rounded-xl shadow-xl z-50 overflow-hidden py-1">
-          <button
-            type="button"
-            onClick={logout}
-            className="w-full px-3 py-2 text-left text-xs text-dos-muted hover:bg-dos-surface2 hover:text-dos-text"
-          >
-            Log out
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
 
 function NotificationBellButton({ currentUserId, notifications, onOpen }) {
   const mine = notifications.filter((n) => n.user_id === currentUserId);
@@ -119,23 +46,22 @@ function NotificationBellButton({ currentUserId, notifications, onOpen }) {
 export default function Topbar() {
   const { currentUserId, togglePalette, openNotificationsModal } = useApp();
   const { data } = useDummyData();
-  const { workspaceRoleLabel } = useWorkspacePersona();
   const location = useLocation();
-  const members = data?.team_members || [];
   const notifications = data?.notifications || [];
+  const companyName = data?.org?.name || 'Pmsalad';
 
   const breadcrumb = ROUTE_LABELS[location.pathname] || 'Pmsalad';
 
   return (
-    <header className="h-12 w-full min-w-0 flex items-center justify-between px-4 border-b border-dos-border bg-dos-surface/80 backdrop-blur-sm shrink-0 z-30">
+    <header className="h-12 w-full min-w-0 flex shrink-0 items-center justify-between border-b border-dos-border bg-gradient-to-r from-dos-surface via-white to-dos-surface2/80 px-4 backdrop-blur-sm z-30">
       {/* Left: breadcrumb */}
       <div className="flex items-center gap-2 min-w-0">
-        <span className="text-xs text-dos-muted hidden sm:block">Pmsalad</span>
+        <span className="text-xs text-dos-muted hidden sm:block truncate max-w-[140px]">{companyName}</span>
         <span className="text-dos-border hidden sm:block">/</span>
         <span className="text-xs font-medium text-dos-text truncate">{breadcrumb}</span>
       </div>
 
-      {/* Right: search + bells + user */}
+      {/* Right: search + notifications */}
       <div className="flex items-center gap-1.5">
         {/* Search trigger */}
         <button
@@ -160,12 +86,6 @@ export default function Topbar() {
           onOpen={openNotificationsModal}
         />
 
-        {/* User */}
-        <UserMenu
-          currentUserId={currentUserId}
-          members={members}
-          workspaceRoleLabel={workspaceRoleLabel}
-        />
       </div>
     </header>
   );

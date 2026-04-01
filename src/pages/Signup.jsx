@@ -4,6 +4,8 @@ import { Eye, EyeOff } from 'lucide-react';
 import { authUrl, notifyAuthUserUpdated } from '../lib/apiClient';
 import LogoActionOverlay from '../components/LogoActionOverlay';
 
+const HERO_SRC = `${import.meta.env.BASE_URL}Gemini_Generated_Image_9icr8n9icr8n9icr.png`;
+
 const DEPARTMENTS = [
   'Innovation',
   'Data Engineering',
@@ -19,6 +21,35 @@ const DEPARTMENTS = [
   'HR',
   'Operations',
 ];
+
+function PmsaladMark({ className = '' }) {
+  return (
+    <div
+      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#66BB99] text-lg font-bold text-white shadow-sm ${className}`}
+      aria-hidden
+    >
+      P
+    </div>
+  );
+}
+
+function CardHeader() {
+  return (
+    <div className="mb-5 flex flex-col items-center gap-2 text-center">
+      <PmsaladMark />
+      <span className="text-lg font-bold tracking-tight text-[#1a1f2e] sm:text-xl">Pmsalad</span>
+    </div>
+  );
+}
+
+const inputClass =
+  'w-full rounded-[12px] border border-[#dce2ee] bg-[#fafbfc] px-4 py-2.5 text-[15px] text-[#1a1f2e] placeholder:text-[#94a3b8] shadow-sm transition focus:border-[#66BB99] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#66BB99]/25';
+
+const btnPrimaryClass =
+  'w-full rounded-[12px] bg-[#4D6483] py-3 text-[15px] font-semibold text-white shadow-md shadow-[#4D6483]/20 transition hover:bg-[#3d546f] disabled:cursor-not-allowed disabled:opacity-50';
+
+const errorClass =
+  'rounded-[12px] border border-red-200 bg-red-50 px-3 py-2.5 text-center text-xs text-red-700';
 
 export default function Signup() {
   const [fullName, setFullName] = useState('');
@@ -73,78 +104,92 @@ export default function Signup() {
   }
 
   return (
-    <div className="relative flex min-h-screen flex-col bg-gradient-to-b from-pink-50 via-white to-pink-100 px-4 overflow-hidden">
+    <div className="relative min-h-screen overflow-hidden bg-gradient-to-br from-[#eefaf6] via-[#E0F7F1] to-[#d4f0ea]">
       <LogoActionOverlay open={loading} message="Creating your account…" />
-      <div className="pointer-events-none absolute inset-0">
-        <div className="absolute -top-24 -left-24 h-72 w-72 rounded-full bg-purple-300/25 blur-3xl" />
-        <div className="absolute -bottom-32 -right-32 h-80 w-80 rounded-full bg-pink-300/25 blur-3xl" />
-        <div className="absolute inset-x-10 top-24 h-40 bg-[radial-gradient(circle_at_top,_rgba(255,255,255,0.9),_transparent_60%)] opacity-70" />
-        <div className="absolute inset-x-0 bottom-28 h-px bg-gradient-to-r from-transparent via-white/60 to-transparent" />
-      </div>
 
-      <div className="relative flex flex-1 items-center justify-center">
-        <div className="w-full max-w-md">
-          <div className="bg-white/80 border border-dos-border shadow-lg shadow-purple-300/40 rounded-2xl px-6 py-8 backdrop-blur-sm">
-            <div className="text-center mb-6">
-              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-dos-accent text-white shadow-md shadow-dos-accent/40">
-                <span className="text-lg font-bold">P</span>
-              </div>
-              <p className="text-[11px] font-semibold tracking-[0.16em] text-dos-accent uppercase">
-                Pmsalad
-              </p>
-              <h1 className="mt-2 text-xl font-bold tracking-tight text-dos-text">
-                Register your company workspace
-              </h1>
-              <p className="mt-1 text-xs text-dos-muted">
-                For teams and organizations only. You&apos;ll create the workspace next and invite colleagues.
-              </p>
-            </div>
+      <div
+        className="pointer-events-none absolute -bottom-32 -right-24 h-72 w-72 rounded-full bg-[#4D6483]/25 blur-2xl lg:hidden"
+        aria-hidden
+      />
+      <div
+        className="pointer-events-none absolute -right-[8%] top-1/2 hidden h-[125%] w-[min(80vw,970px)] -translate-y-1/2 rounded-full bg-[#4D6483] lg:block"
+        style={{ minHeight: '680px' }}
+        aria-hidden
+      />
+
+      <div className="relative z-[1] flex min-h-screen flex-col lg:flex-row">
+        <div className="flex flex-1 flex-col items-center justify-center px-4 pt-8 pb-6 lg:max-w-[65%] lg:px-6 lg:py-10 lg:pb-12">
+          <img
+            src={HERO_SRC}
+            alt=""
+            className="h-auto w-full max-w-3xl object-contain drop-shadow-lg max-h-[min(62vh,480px)] lg:max-h-[min(78vh,700px)] lg:max-w-4xl"
+          />
+        </div>
+
+        <div className="flex flex-1 flex-col items-center justify-center px-5 pb-10 pt-2 lg:items-start lg:justify-center lg:pl-16 lg:pr-6 lg:pb-12 lg:pt-12 xl:pl-20 xl:translate-x-14 2xl:translate-x-40">
+          <div className="relative w-full max-w-[460px] overflow-hidden rounded-2xl border border-[#bfe5d2]/70 bg-[#e9f8f1]/55 px-6 pb-8 pt-7 shadow-[0_18px_48px_rgb(102_187_153/0.22)] backdrop-blur-xl ring-1 ring-[#e8f8f0]/90 sm:max-w-[520px] sm:px-8 lg:max-h-[min(92vh,860px)] lg:overflow-y-auto">
+            <div
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(145deg, rgb(236 252 245 / 0.66) 0%, rgb(209 242 227 / 0.36) 48%, rgb(186 232 209 / 0.16) 100%)',
+              }}
+              aria-hidden
+            />
+            <div className="pointer-events-none absolute -top-28 -right-16 h-56 w-56 rounded-full bg-[#f2fff9]/55 blur-3xl" aria-hidden />
+            <div className="pointer-events-none absolute -bottom-24 -left-14 h-52 w-52 rounded-full bg-[#66BB99]/30 blur-3xl" aria-hidden />
+            <div className="relative z-[1]">
+            <CardHeader />
+
+            <p className="-mt-1 mb-4 text-center text-xs leading-snug text-[#64748b]">
+              Register your company workspace. For teams and organizations only — you&apos;ll create the workspace next
+              and invite colleagues.
+            </p>
 
             <form onSubmit={handleSubmit} className="space-y-4">
-              {error && (
-                <div className="text-[11px] text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2">
-                  {error}
-                </div>
-              )}
+              {error && <div className={errorClass}>{error}</div>}
+
               <div className="space-y-1.5">
-                <label htmlFor="name" className="text-xs font-medium text-dos-text">
+                <label htmlFor="signup-name" className="text-xs font-medium text-[#374151]">
                   Full name
                 </label>
                 <input
-                  id="name"
+                  id="signup-name"
                   required
+                  autoComplete="name"
                   placeholder="Jane Doe"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  className="input-field bg-white/70"
+                  className={inputClass}
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="email" className="text-xs font-medium text-dos-text">
+                <label htmlFor="signup-email" className="text-xs font-medium text-[#374151]">
                   Work email
                 </label>
                 <input
-                  id="email"
+                  id="signup-email"
                   type="email"
                   required
+                  autoComplete="email"
                   placeholder="jane@yourcompany.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="input-field bg-white/70"
+                  className={inputClass}
                 />
-                <p className="mt-1 text-[10px] text-dos-muted">
+                <p className="text-[11px] leading-snug text-[#64748b]">
                   Use your company email so teammates and invites stay on the right domain.
                 </p>
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="password" className="text-xs font-medium text-dos-text">
+                <label htmlFor="signup-password" className="text-xs font-medium text-[#374151]">
                   Password
                 </label>
                 <div className="relative">
                   <input
-                    id="password"
+                    id="signup-password"
                     type={showPassword ? 'text' : 'password'}
                     required
                     minLength={8}
@@ -152,12 +197,12 @@ export default function Signup() {
                     placeholder="Min. 8 characters"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="input-field bg-white/70 pr-10 w-full"
+                    className={`${inputClass} pr-11`}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-dos-muted hover:bg-black/5 hover:text-dos-text"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#1a1f2e]"
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                     aria-pressed={showPassword}
                   >
@@ -167,50 +212,45 @@ export default function Signup() {
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="team" className="text-xs font-medium text-dos-text">
+                <label htmlFor="signup-team" className="text-xs font-medium text-[#374151]">
                   Department (optional)
                 </label>
-                <select
-                  id="team"
-                  value={team}
-                  onChange={(e) => setTeam(e.target.value)}
-                  className="input-field bg-white/70"
-                >
+                <select id="signup-team" value={team} onChange={(e) => setTeam(e.target.value)} className={inputClass}>
                   <option value="">Select department</option>
                   {DEPARTMENTS.map((d) => (
-                    <option key={d} value={d}>{d}</option>
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
                   ))}
                 </select>
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="roleTitle" className="text-xs font-medium text-dos-text">
+                <label htmlFor="signup-role" className="text-xs font-medium text-[#374151]">
                   Role title (optional)
                 </label>
                 <input
-                  id="roleTitle"
+                  id="signup-role"
                   placeholder="e.g. Fraud Project Lead"
                   value={roleTitle}
                   onChange={(e) => setRoleTitle(e.target.value)}
-                  className="input-field bg-white/70"
+                  className={inputClass}
                 />
               </div>
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="btn-primary w-full mt-2"
-              >
+              <button type="submit" disabled={loading} className={btnPrimaryClass}>
                 {loading ? 'Creating account…' : 'Continue'}
               </button>
             </form>
 
-            <p className="mt-4 text-center text-[11px] text-dos-muted">
+            <p className="mt-6 border-t border-[#eef2f6] pt-5 text-center text-xs leading-relaxed text-[#64748b]">
               Already part of a workspace?{' '}
-              <Link to="/login" className="text-dos-accent font-medium hover:underline">
+              <Link to="/login" className="font-semibold text-[#0F4F3C] hover:text-[#0A3D2E] hover:underline">
                 Sign in
               </Link>
             </p>
+
+            </div>
           </div>
         </div>
       </div>

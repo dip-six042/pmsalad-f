@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { useBootstrapData } from '../data/useDummyData';
 import { clearSession } from '../lib/apiClient';
-import { resolveBrandingForLoader } from '../lib/branding.js';
+import { resolveBrandingForLoader, applyWorkspaceAccent } from '../lib/branding.js';
 import BrandedLoaderLogo from './BrandedLoaderLogo.jsx';
 
 /** Avoid a sub‑frame flash on fast networks */
@@ -22,6 +22,10 @@ export default function BootstrapSplashGate({ children }) {
     () => resolveBrandingForLoader({ org: data?.org }),
     [data?.org],
   );
+
+  useEffect(() => {
+    applyWorkspaceAccent(data?.org);
+  }, [data?.org]);
 
   useEffect(() => {
     const id = window.setTimeout(() => setMinElapsed(true), MIN_SPLASH_MS);

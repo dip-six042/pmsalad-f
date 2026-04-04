@@ -9,6 +9,7 @@ import {
   navItemAllowed,
   ALL_WORKSPACE_ROLES,
   LEADERSHIP_WORKSPACE_ROLES,
+  MEETINGS_AI_MANAGERS_ROLES,
   ORG_FULL_ACCESS_ROLES,
 } from '../lib/workspaceRole';
 
@@ -19,7 +20,8 @@ const NAV_ITEMS = [
   { label: 'Execution Map', path: '/execution/map', icon: Map, section: 'Navigation', requiredWorkspaceRoles: ALL },
   { label: 'My Tasks', path: '/execution/tasks', icon: CheckSquare, section: 'Navigation', requiredWorkspaceRoles: ALL },
   { label: 'Projects', path: '/execution/projects', icon: FileText, section: 'Navigation', requiredWorkspaceRoles: ALL },
-  { label: 'Meetings AI', path: '/workflow/meetings', icon: MeetingsAIIcon, section: 'Navigation', requiredWorkspaceRoles: ALL },
+  { label: 'Meetings AI', path: '/workflow/meetings', icon: MeetingsAIIcon, section: 'Navigation', requiredWorkspaceRoles: MEETINGS_AI_MANAGERS_ROLES },
+  { label: 'Quarterly Plan', path: '/intelligence/quarterly', icon: Target, section: 'Navigation', requiredWorkspaceRoles: MEETINGS_AI_MANAGERS_ROLES },
   { label: 'Approvals', path: '/workflow/approvals', icon: ApprovalsIcon, section: 'Navigation', requiredWorkspaceRoles: ALL },
   { label: 'Escalations', path: '/workflow/escalations', icon: EscalationsIcon, section: 'Navigation', requiredWorkspaceRoles: ALL },
   { label: 'Org Chart', path: '/people/org-chart', icon: Users, section: 'Navigation', requiredWorkspaceRoles: ALL },

@@ -31,6 +31,19 @@ export const LEADERSHIP_WORKSPACE_ROLES = [
   WORKSPACE_ROLE.LEAD,
 ];
 
+/**
+ * Meetings AI — aligned with z Sidebar MANAGERS (managers and above, not contributors).
+ * Same membership as LEADERSHIP_WORKSPACE_ROLES; named explicitly for nav / palette parity.
+ */
+export const MEETINGS_AI_MANAGERS_ROLES = [
+  WORKSPACE_ROLE.CEO,
+  WORKSPACE_ROLE.OWNER,
+  WORKSPACE_ROLE.WORKSPACE_ADMIN,
+  WORKSPACE_ROLE.HEAD_OF_DEPARTMENT,
+  WORKSPACE_ROLE.PROJECT_MANAGER,
+  WORKSPACE_ROLE.LEAD,
+];
+
 const RBAC_RANK = {
   Owner: 1,
   Admin: 2,
@@ -160,6 +173,16 @@ export function isRouteAllowed(workspaceRole, pathname) {
     p.startsWith('/insights/');
   if (leadershipIntel) {
     return LEADERSHIP_WORKSPACE_ROLES.includes(workspaceRole);
+  }
+
+  // Meetings AI + Quarterly plan — same bar as sidebar (managers/leads and above, not contributors)
+  const managersOnlyMeetingsAndQuarterly =
+    p.startsWith('/workflow/meetings') ||
+    p === '/meeting-extract' ||
+    p.startsWith('/meeting-search') ||
+    p.startsWith('/intelligence/quarterly');
+  if (managersOnlyMeetingsAndQuarterly) {
+    return MEETINGS_AI_MANAGERS_ROLES.includes(workspaceRole);
   }
 
   return true;

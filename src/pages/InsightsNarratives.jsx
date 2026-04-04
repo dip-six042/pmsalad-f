@@ -1181,7 +1181,7 @@ export default function InsightsNarratives() {
       .then(d => setSuggestedPrompts(d.prompts || []))
       .catch(() => {});
 
-    fetchAuthJSON(`${API}/analytics/nodes`)
+    fetchAuthJSON(`${API}/analytics/nodes?user_id=${currentUserId}`)
       .then(d => setWhatIfNodes(d.nodes || []))
       .catch(() => {});
   }, [currentUserId]);

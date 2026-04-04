@@ -19,6 +19,7 @@ import ExecutionMap from './pages/ExecutionMap';
 import Projects from './pages/Projects';
 import ProjectDetail from './pages/ProjectDetail';
 import MyTasks from './pages/MyTasks';
+import KanbanBoard from './pages/KanbanBoard';
 import MeetingExtract from './pages/MeetingExtract';
 import Approvals from './pages/Approvals';
 import EscalationRouter from './pages/EscalationRouter';
@@ -26,6 +27,8 @@ import OrgChart from './pages/OrgChart';
 import OrgAIChat from './pages/OrgAIChat';
 import InsightsNarratives from './pages/InsightsNarratives';
 import OKRWeights from './pages/OKRWeights';
+import OKRPlanning from './pages/OKRPlanning';
+import QuarterlyPlan from './pages/QuarterlyPlan';
 import WikiDraft from './pages/WikiDraft';
 import AuditLog from './pages/AuditLog';
 import Settings from './pages/Settings';
@@ -67,6 +70,7 @@ function AppShell() {
             <Route path="/execution/projects" element={<Projects />} />
             <Route path="/execution/projects/:id" element={<ProjectDetail />} />
             <Route path="/execution/map" element={<ExecutionMap />} />
+            <Route path="/execution/kanban" element={<KanbanBoard />} />
             <Route path="/execution/tasks" element={<MyTasks />} />
             <Route path="/workflow/meetings" element={<MeetingExtract />} />
             <Route path="/workflow/approvals" element={<Approvals />} />
@@ -75,6 +79,8 @@ function AppShell() {
             <Route path="/intelligence/assistant" element={<OrgAIChat />} />
             <Route path="/intelligence/insights" element={<InsightsNarratives />} />
             <Route path="/intelligence/okr" element={<OKRWeights />} />
+            <Route path="/intelligence/okr-planning" element={<OKRPlanning />} />
+            <Route path="/intelligence/quarterly" element={<QuarterlyPlan />} />
             <Route path="/intelligence/wiki" element={<WikiDraft />} />
             <Route path="/meeting-extract" element={<MeetingExtract />} />
             <Route path="/org-ai-chat" element={<OrgAIChat />} />

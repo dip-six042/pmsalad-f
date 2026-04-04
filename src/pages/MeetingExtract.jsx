@@ -6,6 +6,8 @@ import { useDummyData, useMeetingTranscript, apiPost, API } from '../data/useDum
 import { fetchAuthJSON } from '../lib/apiClient';
 import { usePageState } from '../data/usePageState';
 import { useApp } from '../context/AppContext';
+import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
+import { MEETINGS_AI_MANAGERS_ROLES, readStoredAuthUser } from '../lib/workspaceRole';
 import LoadingPhases from '../components/LoadingPhases';
 import LogoActionOverlay from '../components/LogoActionOverlay';
 import SmartCommitModal from '../components/SmartCommitModal';
@@ -155,8 +157,12 @@ function ProjectSelector({ value, onChange }) {
 }
 
 export default function MeetingExtract() {
+  const { workspaceRole } = useWorkspacePersona();
+  const canAccessMeetingsAI = MEETINGS_AI_MANAGERS_ROLES.includes(workspaceRole);
   const { data } = useDummyData();
   const { currentUserId, selectedProjectId, setSelectedProjectId } = useApp();
+  const authUser = readStoredAuthUser();
+  const actorUserId = currentUserId || authUser?.teamMemberId || authUser?.id || null;
   const [selectedMeeting, setSelectedMeeting] = usePageState('extract_meeting', '');
   const [customTranscript, setCustomTranscript] = usePageState('extract_transcript', '');
   const [useCustom, setUseCustom] = usePageState('extract_use_custom', false);
@@ -177,6 +183,10 @@ export default function MeetingExtract() {
   const handleExtract = async () => {
     const transcript = useCustom ? customTranscript : meetingData?.raw_transcript_text;
     if (!transcript) return;
+    if (!actorUserId) {
+      setError('Sign in to run meeting extraction.');
+      return;
+    }
 
     setLoading(true);
     setResult(null);
@@ -188,7 +198,7 @@ export default function MeetingExtract() {
       const res = await apiPost('/meeting/extract', {
         transcript,
         project_id: projectId,
-        user_id: currentUserId || 'usr_001',
+        user_id: actorUserId,
       });
 
       if (res.duplicate && res.processing) {
@@ -244,12 +254,16 @@ export default function MeetingExtract() {
   };
 
   const handleCommit = async (payload) => {
+    if (!actorUserId) {
+      setError('Sign in to commit meeting items.');
+      return;
+    }
     setCommitLoading(true);
     try {
       const res = await apiPost('/meeting/commit', {
         approved_items: payload.approved_items,
         meeting_id: selectedMeeting || 'custom',
-        committed_by: currentUserId || 'usr_001',
+        committed_by: actorUserId,
         people_resolutions: payload.people_resolutions,
         new_people: payload.new_people || {},
         connections: payload.connections,
@@ -280,6 +294,23 @@ export default function MeetingExtract() {
     : loading
       ? 'Analyzing transcript with AI…'
       : '';
+
+  if (!canAccessMeetingsAI) {
+    return (
+      <div className="flex flex-col min-h-full w-full min-w-0">
+        <PageHeader title="Meetings AI" subtitle="Transcript extraction" />
+        <div className="flex-1 p-8 text-center">
+          <p className="text-sm text-dos-muted max-w-md mx-auto">
+            You don&apos;t have access to Meetings AI. If you need it, ask your manager.
+          </p>
+          <Link to="/" className="inline-block mt-4 text-xs text-dos-accent hover:underline">
+            Back to Home
+          </Link>
+        </div>
+        <AssistantFab />
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col min-h-full w-full min-w-0">
@@ -456,6 +487,11 @@ export default function MeetingExtract() {
             {/* Items to approve */}
             {extraction.items?.length > 0 && (
               <div className="card">
+                <div className="mb-4 rounded-xl border border-dos-accent/25 bg-dos-accent/5 px-3.5 py-2.5">
+                  <div className="text-[11px] text-dos-text leading-relaxed">
+                    Only actionable items are committed to the graph. Tasks go to assignees, dependencies go to dependency owners, and approvals are routed to approver/requester inboxes on Home for review.
+                  </div>
+                </div>
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="text-sm font-semibold">
                     Extracted Items ({extraction.items.length})

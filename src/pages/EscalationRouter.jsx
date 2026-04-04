@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useDummyData, apiPost } from '../data/useDummyData';
 import { usePageState } from '../data/usePageState';
 import { useApp } from '../context/AppContext';
@@ -32,6 +33,8 @@ function ActivityIndicator({ status, daysSince }) {
 }
 
 export default function EscalationRouter() {
+  const location = useLocation();
+  const routerPrefillConsumed = useRef(null);
   const { data } = useDummyData();
   const { currentUserId } = useApp();
   const [viewScope, setViewScope] = useWorkspaceViewScope();
@@ -43,6 +46,7 @@ export default function EscalationRouter() {
   const [editSubject, setEditSubject] = useState('');
   const [editMessage, setEditMessage] = useState('');
   const [copied, setCopied] = useState(false);
+  const [autoComputePending, setAutoComputePending] = useState(false);
 
   useEffect(() => {
     if (result?.escalation_message) {
@@ -50,6 +54,34 @@ export default function EscalationRouter() {
       setEditMessage(result.escalation_message.message || '');
     }
   }, [result]);
+
+  // Handoff from map/drawer: React Router state (NodeDrawer) or localStorage (ExecutionMap).
+  useEffect(() => {
+    const nid = location.state?.prefill?.node_id;
+    if (nid) {
+      const key = `${location.key || ''}:${nid}`;
+      if (routerPrefillConsumed.current !== key) {
+        routerPrefillConsumed.current = key;
+        setSelectedNode(String(nid));
+        setAutoComputePending(true);
+      }
+    }
+  }, [location.state, location.key, setSelectedNode]);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('dos:escalation_node');
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed) {
+        setSelectedNode(String(parsed));
+        setAutoComputePending(true);
+      }
+      localStorage.removeItem('dos:escalation_node');
+    } catch {
+      localStorage.removeItem('dos:escalation_node');
+    }
+  }, [setSelectedNode]);
 
   const blockedOrOverdueAll = useMemo(() => {
     const t = new Date();
@@ -91,6 +123,12 @@ export default function EscalationRouter() {
     }
   }
 
+  useEffect(() => {
+    if (!autoComputePending || !selectedNode || loading) return;
+    setAutoComputePending(false);
+    computeEscalation();
+  }, [autoComputePending, selectedNode, loading]);
+
   function openEmailClient() {
     const to = result?.primary_target?.email || '';
     const subject = encodeURIComponent(editSubject);
@@ -113,7 +151,9 @@ export default function EscalationRouter() {
             ? 'Nodes you own that are blocked or overdue'
             : canBroadenScope && viewScope === 'department'
               ? 'Blocked or overdue nodes owned by people in your department'
-              : 'Compute escalation paths using org chart, activity signals, and AI-drafted messages'
+              : canBroadenScope && viewScope === 'organization'
+                ? 'Blocked or overdue nodes across the organization'
+                : 'Compute escalation paths using org chart, activity signals, and AI-drafted messages'
         }
       >
         <div className="flex flex-wrap items-center gap-2 justify-end">

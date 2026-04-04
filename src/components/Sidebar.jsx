@@ -1,15 +1,22 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  LayoutDashboard, Map, CheckSquare, Layout, Users, BarChart2, TrendingUp, Target, BookOpen, Shield,
-  Settings, ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, Zap
+  LayoutDashboard, Map, CheckSquare, Layout, Users, TrendingUp, Target, Shield,
+  ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen,
 } from 'lucide-react';
 import { MeetingsAIIcon, ApprovalsIcon, EscalationsIcon } from './CustomIcons';
 import { useApp } from '../context/AppContext';
-import { navItemAllowed, ALL_WORKSPACE_ROLES, ORG_FULL_ACCESS_ROLES } from '../lib/workspaceRole';
+import {
+  navItemAllowed,
+  ALL_WORKSPACE_ROLES,
+  ORG_FULL_ACCESS_ROLES,
+  LEADERSHIP_WORKSPACE_ROLES,
+  MEETINGS_AI_MANAGERS_ROLES,
+} from '../lib/workspaceRole';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
 import { useDummyData } from '../data/useDummyData';
 import { clearSession } from '../lib/apiClient';
+import UserAvatar from './UserAvatar';
 
 const ALL = ALL_WORKSPACE_ROLES;
 
@@ -23,15 +30,15 @@ const NAV = [
     label: 'Execution',
     items: [
       { label: 'Projects', path: '/execution/projects', icon: Layout, requiredWorkspaceRoles: ALL },
-      { label: 'Map', path: '/execution/map', icon: Map, requiredWorkspaceRoles: ALL },
       { label: 'My Tasks', path: '/execution/tasks', icon: CheckSquare, requiredWorkspaceRoles: ALL },
+      { label: 'Map', path: '/execution/map', icon: Map, requiredWorkspaceRoles: ALL },
     ],
   },
   {
     id: 'workflow',
     label: 'Workflow',
     items: [
-      { label: 'Meetings AI', path: '/workflow/meetings', icon: MeetingsAIIcon, requiredWorkspaceRoles: ALL },
+      { label: 'Meetings AI', path: '/workflow/meetings', icon: MeetingsAIIcon, requiredWorkspaceRoles: MEETINGS_AI_MANAGERS_ROLES },
       { label: 'Approvals', path: '/workflow/approvals', icon: ApprovalsIcon, requiredWorkspaceRoles: ALL },
       { label: 'Escalations', path: '/workflow/escalations', icon: EscalationsIcon, requiredWorkspaceRoles: ALL },
     ],
@@ -48,8 +55,8 @@ const NAV = [
     label: 'Intelligence',
     items: [
       { label: 'Insights', path: '/intelligence/insights', icon: TrendingUp, requiredWorkspaceRoles: ORG_FULL_ACCESS_ROLES },
-      { label: 'OKR Impact', path: '/intelligence/okr', icon: Target, requiredWorkspaceRoles: ALL },
-      { label: 'Wiki Draft', path: '/intelligence/wiki', icon: BookOpen, requiredWorkspaceRoles: ALL },
+      { label: 'OKR Impact', path: '/intelligence/okr', icon: Target, requiredWorkspaceRoles: LEADERSHIP_WORKSPACE_ROLES },
+      { label: 'Quarterly Plan', path: '/intelligence/quarterly', icon: Target, requiredWorkspaceRoles: MEETINGS_AI_MANAGERS_ROLES },
     ],
   },
   {
@@ -61,7 +68,7 @@ const NAV = [
   },
 ];
 
-function SectionGroup({ group, location, collapsed, workspaceRole }) {
+function SectionGroup({ group, location, collapsed, workspaceRole, badgeMap = {} }) {
   const visibleItems = group.items.filter((i) => navItemAllowed(workspaceRole, i));
   if (visibleItems.length === 0) return null;
 
@@ -71,7 +78,7 @@ function SectionGroup({ group, location, collapsed, workspaceRole }) {
     return (
       <div className="mb-1">
         {visibleItems.map((item) => (
-          <NavItem key={item.path} item={item} location={location} collapsed={collapsed} />
+          <NavItem key={item.path} item={item} location={location} collapsed={collapsed} badge={badgeMap[item.path]} />
         ))}
       </div>
     );
@@ -92,7 +99,7 @@ function SectionGroup({ group, location, collapsed, workspaceRole }) {
       {(collapsed || open) && (
         <div>
           {visibleItems.map((item) => (
-            <NavItem key={item.path} item={item} location={location} collapsed={collapsed} />
+            <NavItem key={item.path} item={item} location={location} collapsed={collapsed} badge={badgeMap[item.path]} />
           ))}
         </div>
       )}
@@ -100,7 +107,7 @@ function SectionGroup({ group, location, collapsed, workspaceRole }) {
   );
 }
 
-function NavItem({ item, location, collapsed }) {
+function NavItem({ item, location, collapsed, badge }) {
   const active = location.pathname === item.path || (item.path !== '/' && location.pathname.startsWith(item.path));
   const Icon = item.icon;
 
@@ -115,7 +122,54 @@ function NavItem({ item, location, collapsed }) {
       }`}
     >
       <Icon size={18} className={active ? 'text-dos-accent' : 'text-dos-muted'} />
-      {!collapsed && <span className="truncate">{item.label}</span>}
+      {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
+      {badge > 0 && (
+        <span
+          className={`shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded-full ${
+            active ? 'bg-dos-accent/20 text-dos-accent' : 'bg-dos-surface2 text-dos-muted'
+          }`}
+        >
+          {badge > 99 ? '99+' : badge}
+        </span>
+      )}
+    </Link>
+  );
+}
+
+function WorkspaceNavItem({ project, location, collapsed, isFirst }) {
+  const projectId = String(project.id);
+  const path = `/execution/kanban?project_id=${projectId}`;
+  const [searchParams] = useSearchParams();
+  const activeProjectId = searchParams.get('project_id');
+  const isKanban = location.pathname === '/execution/kanban';
+  const active = isKanban && (activeProjectId === projectId || (!activeProjectId && isFirst));
+
+  const label = project.workspace_name || project.name;
+  const emoji = project.workspace_emoji;
+  const avatarUrl = project.workspace_avatar_url;
+  const color = project.workspace_color || '#6C5CE7';
+
+  return (
+    <Link
+      to={path}
+      title={collapsed ? label : undefined}
+      className={`flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-[13px] transition-all ${
+        active
+          ? 'bg-dos-accent/15 text-dos-accent font-medium border border-dos-accent/20'
+          : 'text-dos-muted hover:text-dos-text hover:bg-dos-surface2'
+      }`}
+    >
+      <div
+        className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center overflow-hidden text-base leading-none"
+        style={{ background: `${color}22`, border: `1px solid ${color}55` }}
+      >
+        {avatarUrl ? (
+          <img src={avatarUrl} alt="" className="w-full h-full object-cover" />
+        ) : (
+          emoji || '⚙️'
+        )}
+      </div>
+      {!collapsed && <span className="truncate leading-tight">{label}</span>}
     </Link>
   );
 }
@@ -147,13 +201,6 @@ function SidebarProfile({ currentUserId, members, workspaceRoleLabel, collapsed 
 
   if (!current) return null;
 
-  const initials = (current.name || '?')
-    .split(' ')
-    .map((p) => p[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase() || '?';
-
   return (
     <div className={`relative ${collapsed ? 'px-2 flex justify-center' : 'px-3'} pt-3 border-t border-dos-border`} ref={ref}>
       <button
@@ -165,9 +212,7 @@ function SidebarProfile({ currentUserId, members, workspaceRoleLabel, collapsed 
         title={collapsed ? current.name : undefined}
       >
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-6 h-6 rounded-full bg-dos-accent/20 border border-dos-accent/30 flex items-center justify-center text-[10px] font-semibold text-dos-accent">
-            {initials}
-          </div>
+          <UserAvatar userId={currentUserId} name={current.name} size={24} />
           {!collapsed && (
             <>
               <div className="min-w-0 text-left">
@@ -218,6 +263,18 @@ export default function Sidebar() {
   const companyInitial = (companyName || 'W').trim().charAt(0).toUpperCase();
   const members = data?.team_members || [];
 
+  const myWorkspaces = (data?.projects || []).filter((p) => {
+    if (!p.has_workspace) return false;
+    if (p.owner_id === currentUserId) return true;
+    const ids = p.workspace_contributor_ids || [];
+    return ids.length === 0 || ids.includes(currentUserId);
+  });
+
+  const myTasksCount = (data?.nodes || []).filter(
+    (n) => n.owner_id === currentUserId && n.status !== 'resolved' && !n.parent_node_id,
+  ).length;
+  const badgeMap = { '/execution/tasks': myTasksCount };
+
   return (
     <nav className={`${sidebarCollapsed ? 'w-[3.75rem]' : 'w-64'} min-h-screen bg-dos-surface/95 border-r border-dos-border flex flex-col py-3.5 shrink-0 transition-all duration-200 backdrop-blur-sm`}>
       {/* Logo — mint tile to match login */}
@@ -239,7 +296,33 @@ export default function Sidebar() {
       {/* Nav */}
       <div className={`flex-1 overflow-y-auto ${sidebarCollapsed ? 'px-1.5' : 'px-2.5'} space-y-0.5`}>
         {NAV.map((group) => (
-          <SectionGroup key={group.id} group={group} location={location} collapsed={sidebarCollapsed} workspaceRole={workspaceRole} />
+          <React.Fragment key={group.id}>
+            <SectionGroup
+              group={group}
+              location={location}
+              collapsed={sidebarCollapsed}
+              workspaceRole={workspaceRole}
+              badgeMap={badgeMap}
+            />
+            {group.id === 'execution' && myWorkspaces.length > 0 && (
+              <div className="mb-1">
+                {!sidebarCollapsed && (
+                  <div className="px-3.5 py-1 text-[11px] text-dos-muted uppercase tracking-[0.12em]">
+                    Workspaces
+                  </div>
+                )}
+                {myWorkspaces.map((p, idx) => (
+                  <WorkspaceNavItem
+                    key={p.id}
+                    project={p}
+                    location={location}
+                    collapsed={sidebarCollapsed}
+                    isFirst={idx === 0}
+                  />
+                ))}
+              </div>
+            )}
+          </React.Fragment>
         ))}
       </div>
 

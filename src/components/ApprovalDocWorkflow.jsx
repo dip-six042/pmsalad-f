@@ -112,6 +112,7 @@ function AuditLog({ events, members }) {
     workflow_initialized: '◇',
     stage_transition: '→',
     document_uploaded: '📤',
+    document_returned: '↩',
     document_accessed: '👁',
     document_access_denied: '🚫',
     document_signed: '✍',
@@ -225,6 +226,12 @@ export default function ApprovalDocWorkflow({
     (!!effectiveApproverId && effectiveApproverId === currentUserId);
   const canSeeAuditLog = currentMember?.role_type === 'ceo';
   const isTerminal = ['approved','rejected','expired'].includes(stage);
+  const hasDocRequiredFromMe =
+    (workflow?.required_documents || []).some((rd) => !rd.required_from || rd.required_from === currentUserId);
+  const canSubmitBack =
+    !isTerminal &&
+    ['docs_required', 'awaiting_submitter_update', 'changes_requested', 'submitted_for_review'].includes(stage) &&
+    (!isApprover || hasDocRequiredFromMe || workflow?.initiated_by === currentUserId);
 
   async function postAction(path, body) {
     try {
@@ -525,10 +532,10 @@ export default function ApprovalDocWorkflow({
                 </div>
 
                 {/* Upload new version button */}
-                {!isTerminal && (stage === 'awaiting_submitter_update' || stage === 'changes_requested') && (
+                {canSubmitBack && (
                   <div className="px-4 py-2.5 border-t border-dos-border">
                     <label className="flex items-center gap-1.5 text-xs text-dos-accent hover:underline cursor-pointer">
-                      <Upload size={11} /> Upload new version
+                      <Upload size={11} /> Upload filled / updated version
                       <input type="file" className="hidden" onChange={(e) => handleAddVersion(doc.id, e.target.files)} />
                     </label>
                   </div>
@@ -540,7 +547,7 @@ export default function ApprovalDocWorkflow({
       )}
 
       {/* Upload new document (submitter) */}
-      {!isTerminal && (stage === 'docs_required' || stage === 'awaiting_submitter_update' || stage === 'changes_requested') && (
+      {canSubmitBack && (
         <div>
           <div
             onDragOver={(e) => e.preventDefault()}
@@ -549,7 +556,8 @@ export default function ApprovalDocWorkflow({
             className="border-2 border-dashed border-dos-border rounded-xl p-4 text-center cursor-pointer hover:border-dos-accent/50 hover:bg-dos-surface2/30 transition-all"
           >
             <Upload size={16} className="mx-auto mb-1.5 text-dos-muted" />
-            <div className="text-xs text-dos-muted">{uploading ? 'Uploading…' : 'Upload document — drag or click'}</div>
+            <div className="text-xs text-dos-muted">{uploading ? 'Uploading…' : 'Upload filled document — drag or click'}</div>
+            <div className="mt-1 text-[10px] text-dos-muted">Uploading here sends it back to the approver for review.</div>
           </div>
           <input ref={fileRef} type="file" className="hidden" onChange={(e) => handleUploadDoc(e.target.files)} />
           {uploadError && <div className="text-xs text-dos-danger mt-1.5">{uploadError}</div>}

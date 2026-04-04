@@ -476,15 +476,15 @@ export default function Approvals() {
   const getNodeProjectId = (node) => node.project_id || nodeProjectMap[node.id] || null;
 
   // Scope nodes to the current user's visible projects
-  const visibleProjectIds = useMemo(() => new Set(projects.map(p => p.id)), [projects]);
+  const visibleProjectIds = useMemo(() => new Set(projects.map((p) => p.id)), [projects]);
   const nodes = useMemo(() => {
     const all = data?.nodes || [];
-    return all.filter(n => {
+    return all.filter((n) => {
       const pid = getNodeProjectId(n);
-      return !pid || visibleProjectIds.has(pid);
+      return pid && visibleProjectIds.has(pid);
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data?.nodes, visibleProjectIds]);
+  }, [data?.nodes, visibleProjectIds, nodeProjectMap]);
 
   const gateLikeNodes = useMemo(
     () =>
@@ -704,12 +704,19 @@ export default function Approvals() {
       </PageHeader>
 
       <div className="p-6 lg:p-8 w-full max-w-none min-w-0">
-        {(tab === 'pending' ? pending : decided).length === 0 ? (
+        {projects.length === 0 ? (
+          <div className="card text-center py-16">
+            <div className="text-sm text-dos-text font-medium mb-1">No visible projects</div>
+            <div className="text-xs text-dos-muted max-w-md mx-auto">
+              You are not a stakeholder on any project yet. Approval queues are scoped to projects you can access.
+            </div>
+          </div>
+        ) : (tab === 'pending' ? pending : decided).length === 0 ? (
           <div className="card text-center py-16">
             {tab === 'pending' ? (
               <>
                 <CheckCircle size={32} className="text-dos-success mx-auto mb-3 opacity-40" />
-                <div className="text-sm text-dos-muted">No active approvals</div>
+                <div className="text-sm text-dos-muted">No active approvals in your visible projects</div>
               </>
             ) : (
               <div className="text-sm text-dos-muted">No completed approvals yet</div>

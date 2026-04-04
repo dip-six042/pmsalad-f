@@ -305,7 +305,9 @@ export default function WikiDraft() {
             ? `Draft wikis for nodes you own — switch to ${broadScopeTarget === 'organization' ? 'Organization' : 'Department'} to pick broader scope`
             : canBroadenScope && viewScope === 'department'
               ? 'AI-generated wikis for nodes owned by people in your department'
-              : 'AI-generated structured wiki pages — editable per section, versioned, and meeting-aware'
+              : canBroadenScope && viewScope === 'organization'
+                ? 'AI-generated wikis for nodes across the organization'
+                : 'AI-generated structured wiki pages — editable per section, versioned, and meeting-aware'
         }
       >
         <div className="flex flex-wrap items-center gap-2 justify-end">

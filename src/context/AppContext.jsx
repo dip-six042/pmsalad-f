@@ -14,7 +14,7 @@ export function canAccess(userTier, requiredTier) {
 
 export function AppProvider({ children }) {
   // Persisted
-  const [currentUserId, setCurrentUserId] = usePageState('app_current_user', 'usr_001');
+  const [currentUserId, setCurrentUserId] = usePageState('app_current_user', null);
   const [sidebarCollapsed, setSidebarCollapsed] = usePageState('app_sidebar_collapsed', false);
   // ownerOverrides: { [nodeId]: memberObject | null }
   // null = explicitly unassigned, undefined key = no override (use real data)
@@ -22,6 +22,16 @@ export function AppProvider({ children }) {
   const [nodePositions, setNodePositions] = usePageState('node_positions', {});
   const [selectedProjectId, setSelectedProjectId] = usePageState('selected_project_id', null);
   const [slackConnected, setSlackConnected] = usePageState('slack_connected', false);
+  const [avatarMap, setAvatarMap] = usePageState('app_user_avatars', {});
+
+  const setAvatarForUser = useCallback((userId, dataUrl) => {
+    setAvatarMap((prev) => {
+      const next = { ...(prev && typeof prev === 'object' ? prev : {}) };
+      if (dataUrl == null) delete next[userId];
+      else next[userId] = dataUrl;
+      return next;
+    });
+  }, [setAvatarMap]);
 
   const syncCurrentUserFromSession = useCallback(() => {
     try {
@@ -89,6 +99,8 @@ export function AppProvider({ children }) {
       nodePositions, setNodePosition, clearNodePositions,
       selectedProjectId, setSelectedProjectId,
       slackConnected, setSlackConnected,
+      avatarMap: avatarMap && typeof avatarMap === 'object' ? avatarMap : {},
+      setAvatarForUser,
     }}>
       {children}
     </AppContext.Provider>

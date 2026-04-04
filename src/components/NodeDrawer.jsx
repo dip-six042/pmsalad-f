@@ -5,29 +5,30 @@
 // ============================================================================
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  X, ExternalLink, AlertTriangle, CheckCircle, Clock,
+  X, ExternalLink, AlertTriangle, CheckCircle, Clock, Circle,
   User, Calendar, GitBranch, FileText, Trash2, Bell,
-  AlertCircle, Mail, ChevronDown,
+  AlertCircle, Mail, ChevronDown, MessageSquare, Link2, Plus,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { useDummyData, API } from '../data/useDummyData';
+import { useDummyData, API, BOOTSTRAP_QUERY_KEY } from '../data/useDummyData';
 import { fetchAuthJSON } from '../lib/apiClient';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
-import { WORKSPACE_ROLE, hasOrgWideScope } from '../lib/workspaceRole';
+import { WORKSPACE_ROLE, ORG_FULL_ACCESS_ROLES } from '../lib/workspaceRole';
+import { useTerminology } from '../hooks/useTerminology';
+import UserAvatar from './UserAvatar';
+import LinkedKeyResultsBlock from './LinkedKeyResultsBlock';
+import WikiDraftModal, { hasWikiContent } from './WikiDraftModal';
 
 // ── Status config ─────────────────────────────────────────────────────────────
 const STATUS_CONFIG = {
   blocked:          { icon: AlertTriangle, color: 'text-dos-danger',   bg: 'bg-dos-danger/10',   border: 'border-dos-danger/30',   label: 'Blocked' },
   in_progress:      { icon: Clock,         color: 'text-dos-blue',     bg: 'bg-dos-blue/10',     border: 'border-dos-blue/30',     label: 'In Progress' },
   resolved:         { icon: CheckCircle,   color: 'text-dos-success',  bg: 'bg-dos-success/10',  border: 'border-dos-success/30',  label: 'Done' },
+  pending:          { icon: Circle,        color: 'text-dos-muted',    bg: 'bg-dos-muted/10',    border: 'border-dos-muted/30',    label: 'Pending' },
   pending_approval: { icon: Clock,         color: 'text-dos-warning',  bg: 'bg-dos-warning/10',  border: 'border-dos-warning/30',  label: 'Pending Approval' },
 };
-
-function normalizeNodeStatus(status) {
-  return status === 'pending' ? 'in_progress' : status;
-}
 
 // ── Node type config ──────────────────────────────────────────────────────────
 const NODE_TYPE = {
@@ -37,7 +38,7 @@ const NODE_TYPE = {
 };
 
 function StatusBadge({ status }) {
-  const cfg = STATUS_CONFIG[normalizeNodeStatus(status)] || STATUS_CONFIG.in_progress;
+  const cfg = STATUS_CONFIG[status] || STATUS_CONFIG.pending;
   const Icon = cfg.icon;
   return (
     <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium ${cfg.color} ${cfg.bg} ${cfg.border}`}>
@@ -248,13 +249,153 @@ function SlackActivityPreview({ nodeId }) {
   );
 }
 
+// ── Comments tab ──────────────────────────────────────────────────────────────
+function CommentsTab({ node, members, currentUserId }) {
+  const [comments, setComments] = useState(() => (node.comments || []));
+  const [draft, setDraft] = useState('');
+  const me = members.find((m) => m.id === currentUserId);
+
+  function submit(e) {
+    e.preventDefault();
+    if (!draft.trim()) return;
+    const c = {
+      id: `c_${Date.now()}`,
+      author_id: currentUserId,
+      body: draft.trim(),
+      created_at: new Date().toISOString(),
+    };
+    setComments((prev) => [...prev, c]);
+    setDraft('');
+  }
+
+  return (
+    <div className="space-y-4">
+      {comments.length === 0 && (
+        <p className="text-xs text-dos-muted italic">No comments yet. Be the first to add one.</p>
+      )}
+      <div className="space-y-3">
+        {comments.map((c) => {
+          const author = members.find((m) => m.id === c.author_id);
+          return (
+            <div key={c.id} className="flex gap-2.5">
+              <UserAvatar userId={author?.id} name={author?.name} size={24} />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-1.5 mb-0.5">
+                  <span className="text-xs font-semibold text-dos-text">{author?.name || 'Unknown'}</span>
+                  <span className="text-[10px] text-dos-muted">
+                    {new Date(c.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+                  </span>
+                </div>
+                <p className="text-xs text-dos-text/90 leading-relaxed">{c.body}</p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <form onSubmit={submit} className="flex gap-2 pt-1 border-t border-dos-border">
+        <UserAvatar userId={me?.id} name={me?.name} size={24} />
+        <div className="flex-1 space-y-1.5">
+          <textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Add a comment…"
+            rows={2}
+            className="w-full text-xs bg-dos-surface2 border border-dos-border rounded-lg px-2.5 py-2 text-dos-text placeholder-dos-muted focus:outline-none focus:border-dos-accent/50 resize-none transition-colors"
+          />
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={!draft.trim()}
+              className="text-xs px-3 py-1.5 rounded-lg bg-dos-accent text-white hover:bg-dos-accent/80 disabled:opacity-40 transition-all"
+            >
+              Save
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// ── Subtasks section (inside Overview tab) ────────────────────────────────────
+function SubtasksSection({ node, allNodes }) {
+  const subtasks = allNodes.filter((n) => n.parent_node_id === node.id);
+
+  return (
+    <div>
+      <div className="text-[10px] text-dos-muted uppercase tracking-wider mb-2">
+        Subtasks {subtasks.length > 0 ? `(${subtasks.length})` : ''}
+      </div>
+
+      {subtasks.length > 0 ? (
+        <div className="space-y-1">
+          {subtasks.map((st) => (
+            <div key={st.id} className="flex items-center gap-2 text-xs text-dos-text px-2 py-1.5 bg-dos-surface2 rounded-lg border border-dos-border">
+              {st.status === 'resolved' ? (
+                <CheckCircle size={11} className="text-dos-success shrink-0" />
+              ) : (
+                <Circle size={11} className="text-dos-muted shrink-0" />
+              )}
+              <span className={st.status === 'resolved' ? 'line-through text-dos-muted' : ''}>{st.title}</span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="text-[11px] text-dos-muted italic">No subtasks — add them in the workspace ticket view.</div>
+      )}
+    </div>
+  );
+}
+
 // ── Overview tab ──────────────────────────────────────────────────────────────
-function OverviewTab({ node, owner, members, onOwnerSave, readOnly }) {
+function OverviewTab({
+  node, owner, members, onOwnerSave, readOnly, allNodes, currentUserId, onOpenWiki, projects,
+  okrPlans, patchNodeKR, syncKRLinkKR, patchDescription, allowDescriptionEdit = true,
+}) {
+  const { T } = useTerminology();
+  const [descDraft, setDescDraft] = useState(node.description || '');
+  const [descSaving, setDescSaving] = useState(false);
+  const [descErr, setDescErr] = useState('');
+  useEffect(() => {
+    setDescDraft(node.description || '');
+    setDescErr('');
+  }, [node.id, node.description]);
+
+  async function saveDescription() {
+    if (!patchDescription || !allowDescriptionEdit) return;
+    setDescSaving(true);
+    setDescErr('');
+    try {
+      await patchDescription(descDraft);
+    } catch (e) {
+      setDescErr(e?.message || 'Save failed');
+    } finally {
+      setDescSaving(false);
+    }
+  }
+  // Reporter = project owner (the person who owns the project this task belongs to)
+  const nodeProject = projects?.find((p) => p.id === node.project_id);
+  const reporter = members.find((m) => m.id === (nodeProject?.owner_id || node.reporter_id || node.created_by));
+
   return (
     <div className="space-y-4">
       {/* Core fields */}
       <div className="bg-dos-surface2/60 rounded-xl divide-y divide-dos-border">
         <OwnerRow owner={owner} members={members} onSave={onOwnerSave} readOnly={readOnly} />
+
+        {/* Reporter row — project owner */}
+        <div className="flex items-start gap-3 py-2.5">
+          <User size={14} className="text-dos-muted mt-0.5 shrink-0" />
+          <div className="flex-1 min-w-0">
+            <div className="text-[10px] text-dos-muted uppercase tracking-wider mb-0.5">Reporter</div>
+            <div className="text-sm text-dos-text">
+              {reporter ? reporter.name : <span className="text-dos-muted italic">Unknown</span>}
+            </div>
+            {nodeProject && (
+              <div className="text-[10px] text-dos-muted mt-0.5 truncate">{nodeProject.name}</div>
+            )}
+          </div>
+        </div>
 
         {node.due_date && (
           <div className="flex items-start gap-3 py-2.5">
@@ -294,23 +435,47 @@ function OverviewTab({ node, owner, members, onOwnerSave, readOnly }) {
       </div>
 
       {/* Description */}
-      {node.description && (
-        <div>
-          <div className="text-[10px] text-dos-muted uppercase tracking-wider mb-2">Description</div>
-          <p className="text-sm text-dos-text leading-relaxed">{node.description}</p>
-        </div>
-      )}
+      <div>
+        <div className="text-[10px] text-dos-muted uppercase tracking-wider mb-2">Description</div>
+        {!allowDescriptionEdit || !patchDescription ? (
+          node.description ? (
+            <p className="text-sm text-dos-text leading-relaxed">{node.description}</p>
+          ) : (
+            <p className="text-xs text-dos-muted italic">No description</p>
+          )
+        ) : (
+          <div className="space-y-2">
+            <textarea
+              value={descDraft}
+              onChange={(e) => setDescDraft(e.target.value)}
+              rows={4}
+              className="w-full bg-dos-surface2 border border-dos-border rounded-lg px-3 py-2 text-sm text-dos-text resize-none focus:outline-none focus:ring-1 focus:ring-dos-accent"
+              placeholder="Add a description…"
+            />
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={saveDescription}
+                disabled={descSaving}
+                className="px-3 py-1.5 rounded-lg bg-dos-accent text-white text-xs font-medium hover:bg-dos-accent/90 disabled:opacity-50"
+              >
+                {descSaving ? 'Saving…' : 'Save description'}
+              </button>
+              {descErr && <span className="text-[10px] text-dos-danger">{descErr}</span>}
+            </div>
+          </div>
+        )}
+      </div>
 
-      {/* Wiki content */}
-      {node.wiki_content && (
-        <div>
-          <div className="flex items-center gap-1.5 text-[10px] text-dos-muted uppercase tracking-wider mb-2">
-            <FileText size={11} />
-            Wiki
-          </div>
-          <div className="bg-dos-surface2 rounded-lg px-3 py-2.5 text-xs text-dos-text/80 leading-relaxed">
-            {node.wiki_content}
-          </div>
+      {/* Wiki draft — compact inline indicator; full content opens via modal */}
+      {hasWikiContent(node.wiki_content) && (
+        <div
+          className="flex items-center gap-2 px-3 py-2 rounded-lg bg-dos-surface2 border border-dos-border cursor-pointer hover:border-dos-accent/40 transition-colors group"
+          onClick={onOpenWiki}
+        >
+          <FileText size={12} className="text-dos-accent shrink-0" />
+          <span className="text-xs text-dos-text flex-1">Wiki draft available</span>
+          <span className="text-[10px] text-dos-muted group-hover:text-dos-accent transition-colors">View →</span>
         </div>
       )}
 
@@ -331,6 +496,22 @@ function OverviewTab({ node, owner, members, onOwnerSave, readOnly }) {
         </div>
       )}
 
+      {/* Subtasks */}
+      {node.type === 'internal' && (
+        <SubtasksSection node={node} allNodes={allNodes} />
+      )}
+
+      <LinkedKeyResultsBlock
+        nodeId={node.id}
+        node={node}
+        okrPlans={okrPlans}
+        members={members}
+        currentUserId={currentUserId}
+        readOnly={readOnly}
+        patchNode={patchNodeKR}
+        syncKRLink={syncKRLinkKR}
+      />
+
       {/* Duplicate warnings */}
       {node.potential_duplicates?.length > 0 && (
         <div className="px-3 py-3 bg-dos-warning/5 border border-dos-warning/30 rounded-xl">
@@ -343,7 +524,7 @@ function OverviewTab({ node, owner, members, onOwnerSave, readOnly }) {
                 <span className="text-dos-text truncate">{d.existing_title}</span>
                 <div className="flex items-center gap-2 shrink-0">
                   <span className="text-dos-warning/70">{d.similarity}%</span>
-                  <span className="text-[10px] text-dos-muted">existing node</span>
+                  <span className="text-[10px] text-dos-muted">existing {T}</span>
                 </div>
               </div>
             ))}
@@ -356,6 +537,7 @@ function OverviewTab({ node, owner, members, onOwnerSave, readOnly }) {
 
 // ── History tab ───────────────────────────────────────────────────────────────
 function HistoryTab({ node }) {
+  const { T } = useTerminology();
   return (
     <div className="space-y-4">
       {node.source_meeting_id ? (
@@ -370,7 +552,7 @@ function HistoryTab({ node }) {
           )}
         </div>
       ) : (
-        <div className="text-xs text-dos-muted italic">No source meeting recorded — node predates transcript tracking.</div>
+        <div className="text-xs text-dos-muted italic">No source meeting recorded — this {T} predates transcript tracking.</div>
       )}
 
       {node.last_activity_at && (
@@ -415,11 +597,12 @@ function HistoryTab({ node }) {
 
 // ── Connections tab ───────────────────────────────────────────────────────────
 function ConnectionsTab({ node, allNodes, openDrawer }) {
+  const { T } = useTerminology();
   const blockedBy = (node.depends_on || []).map((id) => allNodes.find((n) => n.id === id)).filter(Boolean);
   const blocking  = allNodes.filter((n) => (n.depends_on || []).includes(node.id));
 
   const NodeLink = ({ n }) => {
-    const cfg = STATUS_CONFIG[normalizeNodeStatus(n.status)] || STATUS_CONFIG.in_progress;
+    const cfg = STATUS_CONFIG[n.status] || STATUS_CONFIG.pending;
     return (
       <button
         onClick={() => openDrawer(n.id)}
@@ -456,7 +639,7 @@ function ConnectionsTab({ node, allNodes, openDrawer }) {
       )}
 
       {blockedBy.length === 0 && blocking.length === 0 && (
-        <p className="text-xs text-dos-muted italic">No dependency connections for this node.</p>
+        <p className="text-xs text-dos-muted italic">No dependency connections for this {T}.</p>
       )}
     </div>
   );
@@ -464,6 +647,7 @@ function ConnectionsTab({ node, allNodes, openDrawer }) {
 
 // ── Delete confirmation modal ─────────────────────────────────────────────────
 function DeleteConfirmModal({ nodeTitle, onConfirm, onCancel, deleting }) {
+  const { T } = useTerminology();
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 backdrop-blur-sm">
       <div className="bg-dos-surface border border-dos-danger/40 rounded-xl p-6 w-80 shadow-2xl space-y-4">
@@ -472,7 +656,7 @@ function DeleteConfirmModal({ nodeTitle, onConfirm, onCancel, deleting }) {
             <Trash2 size={16} className="text-dos-danger" />
           </div>
           <div>
-            <div className="text-sm font-bold text-dos-text">Delete node?</div>
+            <div className="text-sm font-bold text-dos-text">Delete {T}?</div>
             <div className="text-[11px] text-dos-muted mt-0.5">This cannot be undone.</div>
           </div>
         </div>
@@ -504,11 +688,10 @@ function DeleteConfirmModal({ nodeTitle, onConfirm, onCancel, deleting }) {
 export default function NodeDrawer() {
   const { drawerNodeId, currentUserId, openDrawer, closeDrawer, resolveOwner, setOwnerOverride } = useApp();
   const { workspaceRole } = useWorkspacePersona();
-  const canApprove =
-    hasOrgWideScope(workspaceRole) ||
-    workspaceRole === WORKSPACE_ROLE.HEAD_OF_DEPARTMENT ||
-    workspaceRole === WORKSPACE_ROLE.PROJECT_MANAGER ||
-    workspaceRole === WORKSPACE_ROLE.LEAD;
+  const { T, TC } = useTerminology();
+  const canApprove = workspaceRole === WORKSPACE_ROLE.HEAD_OF_DEPARTMENT || ORG_FULL_ACCESS_ROLES.includes(workspaceRole);
+  /** Dept heads monitor the graph; they approve via Approvals / map panel, not by editing nodes here. */
+  const hodViewOnly = workspaceRole === WORKSPACE_ROLE.HEAD_OF_DEPARTMENT;
   const { data } = useDummyData();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -518,20 +701,92 @@ export default function NodeDrawer() {
   const [nudgeSent, setNudgeSent] = useState(false);
   const [nudging, setNudging] = useState(false);
   const [nudgeCount, setNudgeCount] = useState(0);
+  const [escalationRequired, setEscalationRequired] = useState(false);
+  const [escalationPrefill, setEscalationPrefill] = useState(null);
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [showWikiModal, setShowWikiModal] = useState(false);
   const statusMenuRef = useRef(null);
 
   const node = drawerNodeId ? (data?.nodes || []).find((n) => n.id === drawerNodeId) : null;
   const allNodes = data?.nodes || [];
   const members = data?.team_members || [];
+  const meetings = data?.meetings || [];
+  const projects = data?.projects || [];
+  const okrPlans = data?.okr_plans || [];
+
+  async function patchNodeKR(fields) {
+    if (!node?.id) return;
+    await fetchAuthJSON(`${API}/nodes/${node.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(fields),
+    });
+    await queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+    await queryClient.invalidateQueries({ queryKey: ['okr-plans-project'] });
+  }
+
+  async function patchNodeDescription(description) {
+    if (!node?.id) return;
+    await fetchAuthJSON(`${API}/nodes/${node.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ description }),
+    });
+    await queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+  }
+
+  async function syncKRLinkKR(planId, objId, krId, add) {
+    if (!node?.id) return;
+    const plan = okrPlans.find((p) => p.id === planId);
+    if (!plan) return;
+    const updatedObjs = plan.objectives.map((o) =>
+      o.id !== objId ? o : {
+        ...o,
+        key_results: o.key_results.map((kr) =>
+          kr.id !== krId ? kr : {
+            ...kr,
+            linked_node_ids: add
+              ? [...new Set([...(kr.linked_node_ids || []), node.id])]
+              : (kr.linked_node_ids || []).filter((id) => id !== node.id),
+          }
+        ),
+      }
+    );
+    await fetchAuthJSON(`${API}/okr-planning/${planId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ objectives: updatedObjs }),
+    });
+    await queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+    await queryClient.invalidateQueries({ queryKey: ['okr-plans-project'] });
+  }
+
   const drawerNodeType = node?.type || node?.node_type || node?.nodeType;
   const nudgeOwnerId = node?.owner_id || node?.ownerId;
-  const showNudgeBell =
-    !!nudgeOwnerId &&
-    (drawerNodeType === 'external' || drawerNodeType === 'approval_gate' || node?.item_type === 'dependency');
+  // Nudge/escalation only applies to dependencies and approval gates — not personal tasks
+  const resolvedCanonical = node?.canonical_type
+    || (node?.type === 'external' ? 'dependency' : node?.type === 'approval_gate' ? 'approval_gate' : 'task');
+  const isNudgeable = resolvedCanonical === 'dependency' || resolvedCanonical === 'approval_gate';
+  const showNudgeBell = !!nudgeOwnerId && nudgeOwnerId !== currentUserId && isNudgeable;
 
-  useEffect(() => { setActiveTab('overview'); setShowDeleteConfirm(false); setNudgeSent(false); setNudgeCount(0); setStatusMenuOpen(false); }, [drawerNodeId]);
+  useEffect(() => {
+    setActiveTab('overview');
+    setShowDeleteConfirm(false);
+    setNudgeSent(false);
+    setNudgeCount(0);
+    setEscalationRequired(false);
+    setEscalationPrefill(null);
+    setStatusMenuOpen(false);
+  }, [drawerNodeId]);
+
+  // Load nudge count from backend when node opens
+  useEffect(() => {
+    if (!drawerNodeId || !currentUserId) return;
+    fetchAuthJSON(`${API}/nodes/${drawerNodeId}/nudge-status?user_id=${currentUserId}`)
+      .then((d) => {
+        setNudgeCount(d.nudge_count || 0);
+        setEscalationRequired(!!d.escalation_required);
+      })
+      .catch(() => {});
+  }, [drawerNodeId, currentUserId]);
 
   // Close status menu on outside click
   useEffect(() => {
@@ -546,22 +801,36 @@ export default function NodeDrawer() {
     if (!nudgeOwnerId || nudging || nudgeSent) return;
     setNudging(true);
     try {
-      await fetchAuthJSON(`${API}/nodes/${node.id}/nudge`, {
+      const result = await fetchAuthJSON(`${API}/nodes/${node.id}/nudge`, {
         method: 'POST',
-        body: JSON.stringify({ from_user_id: currentUserId }),
+        body: JSON.stringify({ from_user_id: currentUserId, test_mode: true }),
       });
-      setNudgeSent(true);
-      setNudgeCount((c) => c + 1);
-      setTimeout(() => setNudgeSent(false), 3000);
+      if (result.escalation_required) {
+        setEscalationRequired(true);
+        setEscalationPrefill(result.escalation_prefill || null);
+      } else {
+        setNudgeSent(true);
+        setNudgeCount(result.nudge_count || nudgeCount + 1);
+        if (result.escalation_available) setEscalationRequired(false);
+        setTimeout(() => setNudgeSent(false), 3000);
+      }
+    } catch {
+      // ignore
     } finally {
       setNudging(false);
     }
   }
 
   function handleEscalate() {
-    localStorage.setItem('dos:escalation_node', JSON.stringify(node.id));
+    const prefill = escalationPrefill || { node_id: node.id };
+    const targetId = prefill.node_id || node.id;
+    try {
+      localStorage.setItem('dos:escalation_node', JSON.stringify(targetId));
+    } catch {
+      /* ignore */
+    }
     closeDrawer();
-    navigate('/workflow/escalations');
+    navigate('/workflow/escalations', { state: { prefill } });
   }
 
   async function handleStatusChange(newStatus) {
@@ -573,7 +842,7 @@ export default function NodeDrawer() {
     try {
       await fetchAuthJSON(`${API}/nodes/${node.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ status: effectiveStatus, user_id: currentUserId }),
+        body: JSON.stringify({ status: effectiveStatus }),
       });
       await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
       closeDrawer();
@@ -614,9 +883,10 @@ export default function NodeDrawer() {
   const blockingCount  = node ? allNodes.filter((n) => (n.depends_on || []).includes(node.id)).length : 0;
   const connectionCount = blockedByCount + blockingCount;
 
+  const commentCount = (node?.comments || []).length;
   const TABS = [
     { id: 'overview',     label: 'Overview' },
-    { id: 'history',      label: 'History' },
+    { id: 'comments',     label: `Comments${commentCount ? ` (${commentCount})` : ''}` },
     { id: 'connections',  label: `Connections${connectionCount ? ` (${connectionCount})` : ''}` },
   ];
 
@@ -640,7 +910,7 @@ export default function NodeDrawer() {
                 </div>
               </>
             ) : (
-              <div className="text-sm text-dos-muted">Node not found</div>
+              <div className="text-sm text-dos-muted">{TC} not found</div>
             )}
           </div>
           <button
@@ -679,9 +949,21 @@ export default function NodeDrawer() {
                 owner={owner}
                 members={members}
                 onOwnerSave={(m) => setOwnerOverride(node.id, m)}
+                readOnly={hodViewOnly}
+                allNodes={allNodes}
+                currentUserId={currentUserId}
+                onOpenWiki={() => setShowWikiModal(true)}
+                projects={projects}
+                okrPlans={okrPlans}
+                patchNodeKR={patchNodeKR}
+                syncKRLinkKR={syncKRLinkKR}
+                patchDescription={patchNodeDescription}
+                allowDescriptionEdit
               />
             )}
-            {activeTab === 'history' && <HistoryTab node={node} />}
+            {activeTab === 'comments' && (
+              <CommentsTab node={node} members={members} currentUserId={currentUserId} />
+            )}
             {activeTab === 'connections' && (
               <ConnectionsTab node={node} allNodes={allNodes} openDrawer={openDrawer} />
             )}
@@ -691,62 +973,79 @@ export default function NodeDrawer() {
         {/* Footer */}
         {node && (
           <div className="px-5 py-4 border-t border-dos-border shrink-0 space-y-2">
+            {/* Status selector — read-only for dept heads (use Approvals / map panel to act) */}
             <div className="relative" ref={statusMenuRef}>
-              <button
-                onClick={() => setStatusMenuOpen((v) => !v)}
-                disabled={updatingStatus}
-                className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-dos-surface2 border border-dos-border text-xs font-medium text-dos-text hover:border-dos-muted transition-all disabled:opacity-50"
-              >
-                <span className="flex items-center gap-1.5">
+              {hodViewOnly ? (
+                <div className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-dos-surface2 border border-dos-border text-xs font-medium text-dos-text">
                   {(() => {
-                    const cfg = STATUS_CONFIG[normalizeNodeStatus(node.status)] || STATUS_CONFIG.in_progress;
+                    const cfg = STATUS_CONFIG[node.status] || STATUS_CONFIG.pending;
                     const Icon = cfg.icon;
-                    return <><Icon size={11} className={cfg.color} /><span>{updatingStatus ? 'Updating…' : cfg.label}</span></>;
+                    return <><Icon size={11} className={cfg.color} /><span>{cfg.label}</span></>;
                   })()}
-                </span>
-                <ChevronDown size={12} className="text-dos-muted" />
-              </button>
-              {statusMenuOpen && (
-                <div className="absolute bottom-full mb-1 left-0 right-0 bg-dos-surface border border-dos-border rounded-lg shadow-xl overflow-hidden z-10">
-                  {Object.entries(STATUS_CONFIG).filter(([key]) => key !== 'pending_approval').map(([key, cfg]) => {
-                    const Icon = cfg.icon;
-                    const displayLabel = (!canApprove && key === 'resolved') ? 'Done (requests approval)' : cfg.label;
-                    const isCurrent = key === normalizeNodeStatus(node.status);
-                    return (
-                      <button
-                        key={key}
-                        onClick={() => handleStatusChange(key)}
-                        className={`w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-dos-surface2 transition-colors ${isCurrent ? 'opacity-50 pointer-events-none' : ''}`}
-                      >
-                        <Icon size={11} className={cfg.color} />
-                        <span className={cfg.color}>{displayLabel}</span>
-                        {isCurrent && <span className="ml-auto text-[10px] text-dos-muted">current</span>}
-                      </button>
-                    );
-                  })}
+                  <span className="ml-auto text-[10px] text-dos-muted">View only</span>
                 </div>
+              ) : (
+                <>
+                  <button
+                    onClick={() => setStatusMenuOpen((v) => !v)}
+                    disabled={updatingStatus}
+                    className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-dos-surface2 border border-dos-border text-xs font-medium text-dos-text hover:border-dos-muted transition-all disabled:opacity-50"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      {(() => {
+                        const cfg = STATUS_CONFIG[node.status] || STATUS_CONFIG.pending;
+                        const Icon = cfg.icon;
+                        return <><Icon size={11} className={cfg.color} /><span>{updatingStatus ? 'Updating…' : cfg.label}</span></>;
+                      })()}
+                    </span>
+                    <ChevronDown size={12} className="text-dos-muted" />
+                  </button>
+                  {statusMenuOpen && (
+                    <div className="absolute bottom-full mb-1 left-0 right-0 bg-dos-surface border border-dos-border rounded-lg shadow-xl overflow-hidden z-10">
+                      {Object.entries(STATUS_CONFIG).filter(([key]) => {
+                        if (key === 'pending_approval' && !canApprove) return false;
+                        return true;
+                      }).map(([key, cfg]) => {
+                        const Icon = cfg.icon;
+                        const displayLabel = (!canApprove && key === 'resolved') ? 'Done (requests approval)' : cfg.label;
+                        return (
+                          <button
+                            key={key}
+                            onClick={() => handleStatusChange(key)}
+                            className={`w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-dos-surface2 transition-colors ${key === node.status ? 'opacity-50 pointer-events-none' : ''}`}
+                          >
+                            <Icon size={11} className={cfg.color} />
+                            <span className={cfg.color}>{displayLabel}</span>
+                            {key === node.status && <span className="ml-auto text-[10px] text-dos-muted">current</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
             {/* Action buttons */}
             <div className="flex gap-2">
               <Link
-                to="/execution/map"
+                to="/intelligence/assistant"
+                state={{ prefill: `Tell me about this task: "${node.title}". What should I focus on?` }}
                 onClick={closeDrawer}
                 className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-dos-accent text-white text-xs font-medium hover:bg-dos-accent/80 transition-all"
               >
-                <ExternalLink size={12} />
-                View in Map
-              </Link>
-              <Link
-                to="/intelligence/assistant"
-                onClick={closeDrawer}
-                className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-dos-surface2 border border-dos-border text-dos-text text-xs font-medium hover:border-dos-muted transition-all"
-              >
                 Ask AI
               </Link>
+              <button
+                onClick={() => setShowWikiModal(true)}
+                title="Generate wiki draft for this task"
+                className="flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg bg-dos-surface2 border border-dos-border text-dos-muted hover:text-dos-accent hover:border-dos-accent/40 text-xs font-medium transition-all shrink-0"
+              >
+                <FileText size={12} />
+                Wiki
+              </button>
               {showNudgeBell && (
-                nudgeCount >= 2 ? (
+                escalationRequired ? (
                   <button
                     onClick={handleEscalate}
                     title="Nudged twice — escalate this node"
@@ -769,13 +1068,15 @@ export default function NodeDrawer() {
                   </button>
                 )
               )}
-              <button
-                onClick={() => setShowDeleteConfirm(true)}
-                title="Delete this node"
-                className="w-8 h-8 flex items-center justify-center rounded-lg bg-dos-surface2 border border-dos-border text-dos-muted hover:text-dos-danger hover:border-dos-danger/40 transition-all shrink-0"
-              >
-                <Trash2 size={13} />
-              </button>
+              {!hodViewOnly && (
+                <button
+                  onClick={() => setShowDeleteConfirm(true)}
+                  title="Delete this node"
+                  className="w-8 h-8 flex items-center justify-center rounded-lg bg-dos-surface2 border border-dos-border text-dos-muted hover:text-dos-danger hover:border-dos-danger/40 transition-all shrink-0"
+                >
+                  <Trash2 size={13} />
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -787,6 +1088,14 @@ export default function NodeDrawer() {
           onConfirm={handleDelete}
           onCancel={() => setShowDeleteConfirm(false)}
           deleting={deleting}
+        />
+      )}
+      {showWikiModal && node && (
+        <WikiDraftModal
+          node={node}
+          meetings={meetings}
+          onClose={() => setShowWikiModal(false)}
+          onSaved={() => {}}
         />
       )}
     </>

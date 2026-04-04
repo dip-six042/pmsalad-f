@@ -20,8 +20,8 @@ export default function WorkspaceRoleSync() {
     const canonical = u?.teamMemberId || matchSelf?.id;
     if (!canonical) return;
 
-    const inOrg = members.some((m) => m.id === currentUserId);
-    const staleDemo = currentUserId === 'usr_001';
+    const inOrg = currentUserId && members.some((m) => m.id === currentUserId);
+    const staleDemo = currentUserId === 'usr_001' || !currentUserId;
     const currentMember = members.find((m) => m.id === currentUserId);
     const sessionEmail = String(u?.email || '').toLowerCase();
     const currentEmail = String(currentMember?.email || '').toLowerCase();

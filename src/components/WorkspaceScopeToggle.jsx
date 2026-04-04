@@ -15,8 +15,8 @@ function CountBadge({ count }) {
 }
 
 /**
- * My workspace vs Department OR Organization (depends on broadScopeTarget from useLeadershipCapabilities).
- * Optional pending counts for Active approval items per scope (Approvals page).
+ * Two pills: My workspace + either Organization (CEO) or Department (everyone else who can broaden).
+ * Optional pending counts (Approvals) on both pills in dual layout.
  */
 export default function WorkspaceScopeToggle({
   value,
@@ -26,7 +26,9 @@ export default function WorkspaceScopeToggle({
   personalPendingCount,
   broadPendingCount,
 }) {
-  if (!canShow || !broadScopeTarget) return null;
+  if (!canShow) return null;
+
+  if (!broadScopeTarget) return null;
 
   const isOrg = broadScopeTarget === 'organization';
   const broadLabel = isOrg ? 'Organization' : 'Department';

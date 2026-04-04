@@ -21,8 +21,33 @@ export function getNotificationTarget(notification, ctx = {}) {
 
   if (!node_id) {
     if (type === 'approval') return { path: '/workflow/approvals' };
-    if (type === 'nudge') return { path: '/execution/map' };
+    if (type === 'nudge' || type === 'dependency_unblocked') return { path: '/execution/map' };
+    if (type === 'meeting_review') return { path: '/' };
     return { path: '/' };
+  }
+
+  if (type === 'assignment') {
+    return {
+      path: '/execution/map',
+      openNode: { nodeId: node_id, projectId },
+      projectId,
+    };
+  }
+
+  if (type === 'comment') {
+    return {
+      path: '/execution/map',
+      openNode: { nodeId: node_id, projectId },
+      projectId,
+    };
+  }
+
+  if (type === 'dependency_unblocked') {
+    return {
+      path: '/execution/map',
+      openNode: { nodeId: node_id, projectId },
+      projectId,
+    };
   }
 
   const isGateLike =

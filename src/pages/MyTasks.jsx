@@ -17,10 +17,11 @@
 // ============================================================================
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
+
 import {
-  CheckCircle, Shield,
+  CheckCircle, Shield, Target,
   Plus, Lock, ArrowRight, ThumbsUp, ThumbsDown, HelpCircle, GitBranch,
-  Filter, Calendar, Video, Users, ChevronDown,
+  Filter, Calendar, Video, Users, ChevronDown, BarChart2, Network,
 } from 'lucide-react';
 import { useDummyData, useHealthCheck } from '../data/useDummyData';
 import { useApp } from '../context/AppContext';
@@ -31,9 +32,23 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
 import { WORKSPACE_ROLE, hasOrgWideScope } from '../lib/workspaceRole';
 import AssistantFab from '../components/AssistantFab';
+import UserAvatar from '../components/UserAvatar';
 
 const TODAY = new Date();
 TODAY.setHours(0, 0, 0, 0);
+
+// ── PRIORITY CONFIG ────────────────────────────────────────────────────────────
+const PRIORITY_CONFIG = {
+  urgent:   { label: 'Urgent', color: '#EF4444', order: 0 },
+  critical: { label: 'Critical', color: '#EF4444', order: 0 },
+  high:     { label: 'High',   color: '#F97316', order: 1 },
+  medium:   { label: 'Medium', color: '#F59E0B', order: 2 },
+  low:      { label: 'Low',    color: '#6B7280', order: 3 },
+};
+
+function priorityOrder(node) {
+  return PRIORITY_CONFIG[node.priority]?.order ?? 2;
+}
 
 // ── PRIORITY SORT ──────────────────────────────────────────────────────────────
 function sortPriority(node) {
@@ -55,9 +70,11 @@ function daysFromNow(node) {
 
 // ── STATUS CHANGE POPOVER ─────────────────────────────────────────────────────
 const STATUSES = [
-  { key: 'in_progress', label: 'In Progress', color: 'text-dos-blue' },
-  { key: 'blocked',     label: 'Blocked',     color: 'text-dos-danger' },
-  { key: 'resolved',    label: 'Done',        color: 'text-dos-success' },
+  { key: 'pending',          label: 'Open',             color: 'text-dos-muted' },
+  { key: 'in_progress',      label: 'In Progress',      color: 'text-dos-blue' },
+  { key: 'blocked',          label: 'Blocked',           color: 'text-dos-danger' },
+  { key: 'resolved',         label: 'Done',              color: 'text-dos-success' },
+  { key: 'pending_approval', label: 'Pending Approval',  color: 'text-dos-warning' },
 ];
 
 function StatusPopover({ current, onSelect, onClose }) {
@@ -78,7 +95,7 @@ function StatusPopover({ current, onSelect, onClose }) {
         autoFocus
         value={blockingReason}
         onChange={e => setBlockingReason(e.target.value)}
-        placeholder="Describe the blocker or link to another node…"
+        placeholder="Describe the blocker or link to another task…"
         className="w-full text-xs bg-dos-surface2 border border-dos-border rounded-lg px-2.5 py-2 text-dos-text placeholder-dos-muted/50 outline-none resize-none"
         rows={3}
       />
@@ -144,21 +161,14 @@ const STATUS_CFG = {
   in_progress: { color: 'text-dos-blue',    bg: 'bg-dos-blue/10',    border: 'border-dos-blue/30',    label: 'In Progress' },
   resolved:         { color: 'text-dos-success', bg: 'bg-dos-success/10',  border: 'border-dos-success/30',  label: 'Done' },
   pending_approval: { color: 'text-dos-warning', bg: 'bg-dos-warning/10',  border: 'border-dos-warning/30',  label: 'Pending Approval' },
+  pending:     { color: 'text-dos-muted',   bg: 'bg-dos-muted/10',   border: 'border-dos-muted/30',   label: 'Open' },
 };
-
-function taskStatusKey(status) {
-  return status === 'pending' ? 'in_progress' : status;
-}
 
 // ── URGENCY INDICATOR ─────────────────────────────────────────────────────────
 function UrgencyChip({ node }) {
   const days = daysFromNow(node);
   if (node.status === 'blocked') {
-    return (
-      <span className="flex items-center gap-1 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-md border text-dos-muted border-dos-muted/30 bg-dos-muted/10">
-        <Lock size={8} /> Blocked
-      </span>
-    );
+    return null; // STATUS_CFG already shows the red Blocked badge at the card footer
   }
   if (days !== null && days < 0) {
     return (
@@ -185,30 +195,56 @@ function UrgencyChip({ node }) {
 }
 
 // ── REGULAR TASK CARD ─────────────────────────────────────────────────────────
-function TaskCard({ node, members, onOpen, onStatusChange, allNodes }) {
+function TaskCard({ node, members, onOpen, onStatusChange, allNodes, okrLink, getNodeProjectId, useDependOnMeIcon = false }) {
+  const navigate = useNavigate();
   const [statusOpen, setStatusOpen] = useState(false);
   const statusRef = useRef(null);
   const typeCfg = TYPE_COLORS[node.task_origin === 'personal' ? 'personal' : node.type] || TYPE_COLORS.internal;
-  const statusCfg = STATUS_CFG[taskStatusKey(node.status)] || STATUS_CFG.in_progress;
+  const statusCfg = STATUS_CFG[node.status] || STATUS_CFG.pending;
   const owner = members.find(m => m.id === node.owner_id);
   const days = daysFromNow(node);
+  const priorityCfg = PRIORITY_CONFIG[node.priority] || null;
 
   const blockedByNodes = node.status === 'blocked'
     ? (node.depends_on || []).map(id => allNodes.find(n => n.id === id)).filter(Boolean)
     : [];
 
+  function handleTitleClick() {
+    const projectId = getNodeProjectId ? getNodeProjectId(node) : null;
+    if (projectId) {
+      navigate(`/execution/kanban?project_id=${projectId}&node=${node.id}`);
+    } else {
+      onOpen(node.id);
+    }
+  }
+
   return (
     <div className="group bg-dos-surface border border-dos-border rounded-xl p-3.5 hover:border-dos-border/80 hover:bg-dos-surface2/30 transition-all">
       <div className="flex items-start gap-2 mb-2">
+        {priorityCfg && (
+          <div
+            className="w-2 h-2 rounded-full shrink-0 mt-1"
+            style={{ backgroundColor: priorityCfg.color }}
+            title={`Priority: ${priorityCfg.label}`}
+          />
+        )}
         <span className={`flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md border shrink-0 ${typeCfg.color} ${typeCfg.bg} ${typeCfg.border}`}>
           {typeCfg.icon ? <typeCfg.icon size={10} /> : typeCfg.label}
         </span>
-        <button onClick={() => onOpen(node.id)}
+        <button onClick={handleTitleClick}
           className="flex-1 min-w-0 text-left text-xs font-medium text-dos-text hover:text-dos-accent transition-colors leading-snug">
           {node.title}
         </button>
         <UrgencyChip node={node} />
       </div>
+
+      {/* OKR KR context — shows which key result this task contributes to */}
+      {okrLink && (
+        <div className="flex items-center gap-1 mb-1.5 text-[10px] text-dos-accent/80">
+          <Target size={9} className="shrink-0" />
+          <span className="truncate">{okrLink.kr.title}</span>
+        </div>
+      )}
 
       {blockedByNodes.length > 0 && (
         <div className="flex items-center gap-1.5 mb-2 text-[10px] text-dos-muted">
@@ -222,9 +258,13 @@ function TaskCard({ node, members, onOpen, onStatusChange, allNodes }) {
 
       <div className="flex items-center gap-2 mt-1">
         {owner && (
-          <div className="w-5 h-5 rounded-full bg-dos-accent/20 border border-dos-accent/30 flex items-center justify-center text-[8px] font-bold text-dos-accent shrink-0">
-            {owner.name.split(' ').map(p => p[0]).join('').slice(0, 2)}
-          </div>
+          useDependOnMeIcon ? (
+            <div className="w-5 h-5 rounded-full bg-dos-surface2 border border-dos-border flex items-center justify-center shrink-0" title={owner.name}>
+              <Users size={10} className="text-dos-muted" />
+            </div>
+          ) : (
+            <UserAvatar userId={owner.id} name={owner.name} size={20} />
+          )
         )}
         {node.due_date && (
           <span className={`text-[10px] flex items-center gap-1 ${
@@ -242,8 +282,9 @@ function TaskCard({ node, members, onOpen, onStatusChange, allNodes }) {
           </span>
         )}
         <div className="flex-1" />
-        <div className="relative" ref={statusRef}>
+        <div className="relative shrink-0" ref={statusRef}>
           <button
+            type="button"
             onClick={e => { e.stopPropagation(); setStatusOpen(v => !v); }}
             className={`text-[10px] font-medium px-2 py-0.5 rounded-md border transition-all hover:brightness-110 ${statusCfg.color} ${statusCfg.bg} ${statusCfg.border}`}
           >
@@ -251,12 +292,34 @@ function TaskCard({ node, members, onOpen, onStatusChange, allNodes }) {
           </button>
           {statusOpen && (
             <StatusPopover
-              current={taskStatusKey(node.status)}
+              current={node.status}
               onSelect={(s, reason) => { onStatusChange(node.id, s, reason); setStatusOpen(false); }}
               onClose={() => setStatusOpen(false)}
             />
           )}
         </div>
+        {getNodeProjectId && (
+          <button
+            onClick={() => {
+              const projectId = getNodeProjectId(node);
+              const path = projectId
+                ? `/execution/map?project_id=${projectId}&node=${node.id}`
+                : `/execution/map?node=${node.id}`;
+              navigate(path);
+            }}
+            title="View in graph"
+            className="text-[10px] text-dos-muted hover:text-dos-text flex items-center gap-0.5 transition-colors shrink-0"
+          >
+            <Network size={9} />
+          </button>
+        )}
+        <button
+          onClick={handleTitleClick}
+          title="Open in Workspace"
+          className="text-[10px] text-dos-accent hover:text-dos-accent/80 font-medium flex items-center gap-0.5 transition-colors shrink-0"
+        >
+          Open <ArrowRight size={9} />
+        </button>
       </div>
 
       {node.task_origin === 'personal' && (
@@ -306,9 +369,6 @@ function ApprovalApproverCard({ node, members, onOpen, currentUserId, onDecision
     }`}>
       <div className="flex items-center gap-1.5 mb-2">
         <Shield size={11} className="text-amber-400 shrink-0" />
-        <span className="text-[9px] font-bold uppercase tracking-wider text-amber-400 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded-md">
-          Approval Required From You
-        </span>
         {days !== null && days < 0 && (
           <span className="text-[9px] text-dos-danger bg-dos-danger/10 border border-dos-danger/20 px-1.5 py-0.5 rounded-md font-bold ml-auto">
             {Math.abs(days)}d overdue
@@ -451,7 +511,7 @@ function DependsOnMeCard({ myNode, dependents, members, onOpen }) {
   return (
     <div className="group bg-dos-surface border border-dos-border rounded-xl p-3.5 hover:border-dos-border/80 transition-all">
       <div className="flex items-center gap-1.5 mb-2">
-        <GitBranch size={11} className="text-violet-400 shrink-0" />
+        <Users size={11} className="text-violet-400 shrink-0" />
         <span className="text-[9px] font-bold uppercase tracking-wider text-violet-400 bg-violet-500/10 border border-violet-500/20 px-1.5 py-0.5 rounded-md">
           Others Waiting On You
         </span>
@@ -486,7 +546,7 @@ function DependsOnMeCard({ myNode, dependents, members, onOpen }) {
 }
 
 // ── SMART CARD ROUTER ─────────────────────────────────────────────────────────
-function SmartCard({ node, members, onOpen, onStatusChange, allNodes, currentUserId, onDecision }) {
+function SmartCard({ node, members, onOpen, onStatusChange, allNodes, currentUserId, onDecision, okrLink, getNodeProjectId, useDependOnMeIcon = false }) {
   if (node.type === 'approval_gate' && node.owner_id === currentUserId) {
     return <ApprovalApproverCard node={node} members={members} onOpen={onOpen} currentUserId={currentUserId} onDecision={onDecision} />;
   }
@@ -497,29 +557,49 @@ function SmartCard({ node, members, onOpen, onStatusChange, allNodes, currentUse
       onOpen={onOpen}
       onStatusChange={onStatusChange}
       allNodes={allNodes}
+      okrLink={okrLink}
+      getNodeProjectId={getNodeProjectId}
+      useDependOnMeIcon={useDependOnMeIcon}
     />
   );
 }
 
 // ── ADD TASK FORM ─────────────────────────────────────────────────────────────
-function AddTaskForm({ onSave, onCancel, projects }) {
+function AddTaskForm({ onSave, onCancel, projects, currentUserId }) {
   const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
   const [projectId, setProjectId] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [type, setType] = useState('personal');
+  const [saving, setSaving] = useState(false);
 
-  function handleSave(e) {
+  async function handleSave(e) {
     e.preventDefault();
     if (!title.trim()) return;
-    onSave({
-      id: `personal_${Date.now()}`,
+    setSaving(true);
+    const taskData = {
       title: title.trim(),
+      description: description.trim() || undefined,
       type: 'internal',
       task_origin: type === 'dependency' && projectId ? 'graph' : 'personal',
-      status: 'in_progress',
+      status: 'pending',
       due_date: dueDate || null,
       project_id: projectId || null,
-    });
+      owner_id: currentUserId,
+    };
+    try {
+      // Persist to backend so it appears in workspace and maps
+      const res = await fetchAuthJSON(`${API}/nodes`, {
+        method: 'POST',
+        body: JSON.stringify(taskData),
+      });
+      onSave(res.node || { id: `personal_${Date.now()}`, ...taskData });
+    } catch {
+      // Fallback to local-only if backend unavailable
+      onSave({ id: `personal_${Date.now()}`, ...taskData });
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -535,6 +615,13 @@ function AddTaskForm({ onSave, onCancel, projects }) {
         placeholder="Task title…"
         className="w-full text-sm bg-dos-surface2 border border-dos-border rounded-lg px-3 py-2 text-dos-text placeholder-dos-muted/50 outline-none focus:border-dos-accent/50 transition-colors"
       />
+      <textarea
+        value={description}
+        onChange={e => setDescription(e.target.value)}
+        placeholder="Description (optional)…"
+        rows={2}
+        className="w-full text-xs bg-dos-surface2 border border-dos-border rounded-lg px-3 py-2 text-dos-text placeholder-dos-muted/50 outline-none focus:border-dos-accent/50 transition-colors resize-none"
+      />
       <div className="grid grid-cols-2 gap-2">
         <select value={type} onChange={e => setType(e.target.value)}
           className="text-xs bg-dos-surface2 border border-dos-border rounded-lg px-2 py-2 text-dos-text outline-none focus:border-dos-accent/50">
@@ -547,14 +634,14 @@ function AddTaskForm({ onSave, onCancel, projects }) {
       {type === 'dependency' && (
         <select value={projectId} onChange={e => setProjectId(e.target.value)}
           className="w-full text-xs bg-dos-surface2 border border-dos-border rounded-lg px-2 py-2 text-dos-text outline-none focus:border-dos-accent/50">
-          <option value="">Select project (required for dependency nodes)</option>
+          <option value="">Select project (required for dependency tasks)</option>
           {(projects || []).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       )}
       <div className="flex gap-2 pt-1">
-        <button type="submit" disabled={!title.trim()}
+        <button type="submit" disabled={!title.trim() || saving}
           className="flex-1 text-xs bg-dos-accent text-white rounded-lg py-2 font-medium hover:bg-dos-accent/80 disabled:opacity-40 transition-all">
-          Save Task
+          {saving ? 'Saving…' : 'Save Task'}
         </button>
         <button type="button" onClick={onCancel}
           className="px-4 text-xs bg-dos-surface2 border border-dos-border text-dos-muted rounded-lg py-2 hover:text-dos-text transition-colors">
@@ -602,9 +689,22 @@ export default function MyTasks() {
     setProjectFilter('all');
   }, [currentUserId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const members = data?.team_members || [];
+  const members  = data?.team_members || [];
   const projects = data?.projects || [];
+  const okrPlans = data?.okr_plans || [];
   const currentUser = members.find(m => m.id === currentUserId);
+
+  // Find which OKR key result a given node contributes to
+  function findKRForNode(nodeId) {
+    for (const plan of okrPlans) {
+      for (const obj of (plan.objectives || [])) {
+        for (const kr of (obj.key_results || [])) {
+          if ((kr.linked_node_ids || []).includes(nodeId)) return { kr, obj, plan };
+        }
+      }
+    }
+    return null;
+  }
 
   // Build a node → project lookup from both project.node_ids and node.project_id
   const nodeProjectMap = useMemo(() => {
@@ -643,6 +743,7 @@ export default function MyTasks() {
   // approval_gate: only shows when I'm the APPROVER (owner_id). Requester view not shown here.
   const myActionItems = allNodes.filter(n => {
     if (n.status === 'resolved') return false;
+    if (n.parent_node_id) return false; // subtask-nodes belong inside parent ticket, not My Tasks
     return n.owner_id === currentUserId;
   });
 
@@ -687,10 +788,12 @@ export default function MyTasks() {
     return projects.filter(p => ids.has(p.id));
   }, [myActionItems, projects]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── SORT: priority then due date ────────────────────────────────────────────
+  // ── SORT: section bucket → priority → due date ──────────────────────────────
   const sorted = [...activeWorkItems].sort((a, b) => {
     const pa = sortPriority(a), pb = sortPriority(b);
     if (pa !== pb) return pa - pb;
+    const pra = priorityOrder(a), prb = priorityOrder(b);
+    if (pra !== prb) return pra - prb;
     return dueDateMs(a) - dueDateMs(b);
   });
 
@@ -698,6 +801,12 @@ export default function MyTasks() {
   const visibleApprovals   = sorted.filter(n => n.type === 'approval_gate');
   const visibleBlocked     = sorted.filter(n => n.type !== 'approval_gate' && n.status === 'blocked');
   const visibleRemaining   = sorted.filter(n => n.type !== 'approval_gate' && n.status !== 'blocked');
+
+  async function refreshAfterMutation() {
+    await refetch();
+    await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
+    queryClient.invalidateQueries({ queryKey: ['projects'] });
+  }
 
   async function handleStatusChange(nodeId, newStatus, blockingReason) {
     const isPersonal = personalTasks.some((n) => n.id === nodeId);
@@ -736,8 +845,7 @@ export default function MyTasks() {
         delete next[nodeId];
         return next;
       });
-      await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
-      queryClient.invalidateQueries({ queryKey: ['projects'] });
+      await refreshAfterMutation();
     } catch (e) {
       console.error('MyTasks status update failed', e);
     }
@@ -746,10 +854,33 @@ export default function MyTasks() {
   function handleAddTask(task) {
     setPersonalTasks(prev => [{ ...task, owner_id: currentUserId }, ...prev]);
     setShowAddForm(false);
+    void refetch();
+    void queryClient.refetchQueries({ queryKey: ['bootstrap'] });
   }
 
   const hasAssignedApprovals = approvalItems.length > 0;
   const totalActive = myActionItems.length;
+
+  // Workspace-backed projects the user can open in Kanban (same rules as Sidebar → Workspaces)
+  const eligibleWorkspaceProjects = useMemo(
+    () =>
+      projects.filter((p) => {
+        if (!p.has_workspace) return false;
+        if (p.owner_id === currentUserId) return true;
+        const ids = p.workspace_contributor_ids || [];
+        return ids.length === 0 || ids.includes(currentUserId);
+      }),
+    [projects, currentUserId],
+  );
+
+  const kanbanProjectId = useMemo(() => {
+    if (projectFilter !== 'all') {
+      const sel = projects.find((p) => p.id === projectFilter);
+      if (sel?.has_workspace) return sel.id;
+    }
+    if (eligibleWorkspaceProjects.length >= 1) return eligibleWorkspaceProjects[0].id;
+    return null;
+  }, [projectFilter, projects, eligibleWorkspaceProjects]);
 
   // Reset to 'all' if selected filter has no items
   useEffect(() => {
@@ -757,12 +888,27 @@ export default function MyTasks() {
     if (typeFilter === 'others_depend' && othersDependOnMeItems.length === 0) setTypeFilter('all');
   }, [typeFilter, hasAssignedApprovals, othersDependOnMeItems.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ── COMPLETED items — resolved tasks without an active workspace ────────────
+  const completedItems = useMemo(() => {
+    const wsProjectIds = new Set(projects.filter((p) => p.has_workspace).map((p) => p.id));
+    return allNodes.filter((n) => {
+      if (n.owner_id !== currentUserId) return false;
+      if (n.status !== 'resolved') return false;
+      const pid = getNodeProjectId(n);
+      return !pid || !wsProjectIds.has(pid);
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allNodes, currentUserId, projects]);
+
   const TYPE_FILTERS = [
     { key: 'all',           label: 'All' },
     ...(hasAssignedApprovals ? [{ key: 'approvals', label: 'Approvals' }] : []),
     { key: 'tasks',         label: 'Tasks' },
     ...(othersDependOnMeItems.length > 0 ? [{ key: 'others_depend', label: 'Others Depend on Me' }] : []),
+    { key: 'completed',     label: `Completed${completedItems.length > 0 ? ` (${completedItems.length})` : ''}` },
   ];
+  const useDependOnMeIcon = typeFilter === 'others_depend';
+  const isCompletedView = typeFilter === 'completed';
 
   return (
     <div className="min-h-screen bg-dos-bg">
@@ -817,12 +963,52 @@ export default function MyTasks() {
           </>
         )}
 
-        <div className="ml-auto shrink-0">
+        <div className="ml-auto flex items-center gap-4 shrink-0">
+          {kanbanProjectId && (
+            <Link
+              to={`/execution/kanban?project_id=${kanbanProjectId}`}
+              className="text-xs text-dos-muted hover:text-dos-accent transition-colors flex items-center gap-1"
+              title="Open workspace board for this project"
+            >
+              Workspace tasks <ArrowRight size={10} />
+            </Link>
+          )}
           <Link to="/workflow/approvals" className="text-xs text-dos-muted hover:text-dos-accent transition-colors flex items-center gap-1">
             All approvals <ArrowRight size={10} />
           </Link>
         </div>
       </div>
+
+      {/* Project task count strip */}
+      {projectsWithTasks.length > 0 && !isCompletedView && (
+        <div className="flex items-center gap-2 px-8 py-2 border-b border-dos-border/50 overflow-x-auto bg-dos-surface2/30">
+          <BarChart2 size={11} className="text-dos-muted shrink-0" />
+          {projectsWithTasks.map((p) => {
+            const projNodes = myActionItems.filter((n) => getNodeProjectId(n) === p.id);
+            const done = allNodes.filter((n) => n.owner_id === currentUserId && n.status === 'resolved' && getNodeProjectId(n) === p.id).length;
+            const total = projNodes.length + done;
+            const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+            const isActive = projectFilter === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setProjectFilter(isActive ? 'all' : p.id)}
+                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-[10px] font-medium transition-all shrink-0 ${isActive ? 'border-dos-accent/50 bg-dos-accent/10 text-dos-accent' : 'border-dos-border bg-dos-surface text-dos-muted hover:border-dos-accent/30 hover:text-dos-text'}`}
+              >
+                <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: p.color || '#6C5CE7' }} />
+                <span className="truncate max-w-[100px]">{p.name}</span>
+                <span className="font-mono opacity-70">{projNodes.length} active</span>
+                {total > 0 && (
+                  <div className="w-12 h-1 bg-dos-surface2 rounded-full overflow-hidden">
+                    <div className="h-full rounded-full bg-dos-success transition-all" style={{ width: `${pct}%` }} />
+                  </div>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Main content */}
       <div className="p-6 max-w-3xl space-y-3">
@@ -831,10 +1017,44 @@ export default function MyTasks() {
             onSave={handleAddTask}
             onCancel={() => setShowAddForm(false)}
             projects={projects}
+            currentUserId={currentUserId}
           />
         )}
 
-        {totalActive === 0 && !showAddForm ? (
+        {/* Completed view */}
+        {isCompletedView ? (
+          completedItems.length === 0 ? (
+            <div className="text-center py-16 space-y-2">
+              <CheckCircle size={32} className="text-dos-success mx-auto opacity-30" />
+              <div className="text-sm text-dos-muted">No completed tasks yet.</div>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <SectionHeader label="Completed" count={completedItems.length} color="text-dos-success" />
+              {completedItems.map((node) => {
+                const projId = getNodeProjectId(node);
+                const proj = projects.find((p) => p.id === projId);
+                return (
+                  <div key={node.id} className="bg-dos-surface border border-dos-border/50 rounded-xl p-3.5 opacity-80">
+                    <div className="flex items-start gap-2 mb-1.5">
+                      <CheckCircle size={13} className="text-dos-success shrink-0 mt-0.5" />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-medium text-dos-text line-through opacity-70 truncate">{node.title}</p>
+                        {node.description && (
+                          <p className="text-[10px] text-dos-muted mt-0.5 line-clamp-2">{node.description}</p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 text-[10px] text-dos-muted pl-5">
+                      {proj && <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: proj.color || '#6C5CE7' }} />{proj.name}</span>}
+                      {node.due_date && <span className="flex items-center gap-1"><Calendar size={9} />{node.due_date.slice(0, 10)}</span>}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        ) : totalActive === 0 && !showAddForm ? (
           <div className="text-center py-16 space-y-3">
             <CheckCircle size={32} className="text-dos-success mx-auto opacity-40" />
             <div className="text-sm text-dos-muted">Inbox clear — no action items.</div>
@@ -853,7 +1073,8 @@ export default function MyTasks() {
                 <SectionHeader label="Approvals Requiring Your Decision" count={visibleApprovals.length} color="text-amber-400" />
                 {visibleApprovals.map(node => (
                   <SmartCard key={node.id} node={node} members={members} onOpen={openDrawer}
-                    onStatusChange={handleStatusChange} allNodes={allNodes} currentUserId={currentUserId} onDecision={refetch} />
+                    onStatusChange={handleStatusChange} allNodes={allNodes} currentUserId={currentUserId} onDecision={refreshAfterMutation} getNodeProjectId={getNodeProjectId}
+                    useDependOnMeIcon={othersDependOn.has(node.id)} />
                 ))}
               </div>
             )}
@@ -863,7 +1084,9 @@ export default function MyTasks() {
                 <SectionHeader label="Blocked" count={visibleBlocked.length} color="text-dos-danger" />
                 {visibleBlocked.map(node => (
                   <SmartCard key={node.id} node={node} members={members} onOpen={openDrawer}
-                    onStatusChange={handleStatusChange} allNodes={allNodes} currentUserId={currentUserId} />
+                    onStatusChange={handleStatusChange} allNodes={allNodes} currentUserId={currentUserId}
+                    okrLink={findKRForNode(node.id)} getNodeProjectId={getNodeProjectId}
+                    useDependOnMeIcon={othersDependOn.has(node.id)} />
                 ))}
               </div>
             )}
@@ -875,7 +1098,9 @@ export default function MyTasks() {
                 )}
                 {visibleRemaining.map(node => (
                   <SmartCard key={node.id} node={node} members={members} onOpen={openDrawer}
-                    onStatusChange={handleStatusChange} allNodes={allNodes} currentUserId={currentUserId} />
+                    onStatusChange={handleStatusChange} allNodes={allNodes} currentUserId={currentUserId}
+                    okrLink={findKRForNode(node.id)} getNodeProjectId={getNodeProjectId}
+                    useDependOnMeIcon={othersDependOn.has(node.id)} />
                 ))}
               </div>
             )}

@@ -18,6 +18,7 @@ const ROUTE_LABELS = {
   '/intelligence/assistant': 'AI Assistant',
   '/intelligence/insights': 'Insights',
   '/intelligence/okr': 'OKR Impact',
+  '/intelligence/quarterly': 'Quarterly Plan',
   '/intelligence/wiki': 'Wiki Draft',
   '/governance/audit': 'Audit Log',
   '/system/settings': 'Settings',

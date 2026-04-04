@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Globe,
   Puzzle,
@@ -8,15 +8,24 @@ import {
   Target,
   Building2,
   Clock,
+  Settings as SettingsIcon,
+  Cpu,
+  Bell,
+  Shield,
+  Camera,
+  Layers,
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
-import { useHealthCheck, useDummyData } from '../data/useDummyData';
+import { useQueryClient } from '@tanstack/react-query';
+import { useHealthCheck, useDummyData, BOOTSTRAP_QUERY_KEY } from '../data/useDummyData';
 import { useApp } from '../context/AppContext';
 import { useClockPreferences } from '../context/ClockPreferencesContext';
 import { PageHeader } from '../components/SharedComponents';
 import SettingsOrganization from '../components/settings/SettingsOrganization';
 import { ClockPreview } from '../components/ClockWidget';
+import UserAvatar from '../components/UserAvatar';
 import { fetchAuthJSON, API } from '../lib/apiClient';
+import { setTermPref, getTermPref } from '../hooks/useTerminology';
 
 const TIMEZONE_OPTIONS = [
   { value: '', label: 'Local (browser)' },
@@ -70,51 +79,302 @@ function SettingRow({ label, value, badge, badgeColor = 'text-dos-success' }) {
   );
 }
 
-// ── OKR Weight Configuration (SUPER_ADMIN only) ───────────────────────────────
+const WORKFLOW_OPTIONS = [
+  { value: 'engineering', label: 'Software Engineering', description: 'Todo → Code Review → QA → Deploy → Done' },
+  { value: 'product', label: 'Product Management', description: 'Discovery → Design → Dev → Review → Done' },
+  { value: 'operations', label: 'Operations / Compliance', description: 'Submitted → In Review → Approved' },
+  { value: 'sales', label: 'Sales Pipeline', description: 'Prospecting → Qualified → Proposal → Closed' },
+  { value: 'marketing', label: 'Marketing Campaign', description: 'Ideas → Planning → Production → Published' },
+  { value: 'data_ml', label: 'Data / ML', description: 'Exploration → Development → Testing → Deployed' },
+  { value: 'general', label: 'General', description: 'To Do → In Progress → Done' },
+];
+
+function TerminologySection({ currentUserId }) {
+  const [pref, setPref] = useState(getTermPref);
+  async function toggle(val) {
+    setTermPref(val);
+    setPref(val);
+    if (currentUserId) {
+      try {
+        await fetchAuthJSON(`${API}/members/${currentUserId}?user_id=${currentUserId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ ui_preferences: { work_item_label: val } }),
+        });
+      } catch {
+        // localStorage already updated
+      }
+    }
+  }
+  return (
+    <div className="flex flex-col gap-2 py-2 border-b border-dos-border/50">
+      <span className="text-xs text-dos-muted">Work item label</span>
+      <div className="flex rounded-lg border border-dos-border overflow-hidden p-0.5 bg-dos-surface2/80 self-start">
+        <button
+          type="button"
+          onClick={() => toggle('task')}
+          className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${pref === 'task' ? 'bg-dos-accent text-white' : 'text-dos-muted hover:text-dos-text'}`}
+        >
+          Task
+        </button>
+        <button
+          type="button"
+          onClick={() => toggle('ticket')}
+          className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${pref === 'ticket' ? 'bg-dos-accent text-white' : 'text-dos-muted hover:text-dos-text'}`}
+        >
+          Ticket
+        </button>
+      </div>
+      <p className="text-[10px] text-dos-muted">
+        Controls how work items are labelled for you. Dependencies and approvals are unchanged.
+      </p>
+    </div>
+  );
+}
+
+function WorkflowTypeSection({ currentMember, currentUserId }) {
+  const queryClient = useQueryClient();
+  const [value, setValue] = useState(currentMember?.workflow_type || 'engineering');
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  useEffect(() => {
+    setValue(currentMember?.workflow_type || 'engineering');
+  }, [currentMember?.workflow_type]);
+
+  async function save() {
+    setSaving(true);
+    setMsg('');
+    try {
+      await fetchAuthJSON(`${API}/members/${currentUserId}?user_id=${currentUserId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ workflow_type: value }),
+      });
+      queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+      setMsg('Saved.');
+    } catch (e) {
+      setMsg(e.message || 'Save failed');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2 py-2 border-b border-dos-border/50">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-1.5">
+          <Layers size={11} className="text-dos-accent" />
+          <span className="text-xs text-dos-muted">Default workflow type</span>
+        </div>
+        {msg && <span className="text-[10px] text-dos-success">{msg}</span>}
+      </div>
+      <select
+        value={value}
+        onChange={(e) => { setValue(e.target.value); setMsg(''); }}
+        className="w-full text-xs bg-dos-surface border border-dos-border rounded-lg px-2.5 py-2 text-dos-text outline-none focus:ring-1 focus:ring-dos-accent/40"
+      >
+        {WORKFLOW_OPTIONS.map((o) => (
+          <option key={o.value} value={o.value}>{o.label} — {o.description}</option>
+        ))}
+      </select>
+      <p className="text-[10px] text-dos-muted">Default Kanban column layout for projects you create.</p>
+      <button
+        type="button"
+        onClick={save}
+        disabled={saving || value === currentMember?.workflow_type}
+        className="self-start btn-primary text-xs px-4 disabled:opacity-40"
+      >
+        {saving ? 'Saving…' : 'Save'}
+      </button>
+    </div>
+  );
+}
+
+function ProfilePictureSection({ currentMember, currentUserId }) {
+  const { setAvatarForUser } = useApp();
+  const fileInputRef = useRef(null);
+  const [msg, setMsg] = useState('');
+
+  function handleFile(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) { setMsg('Please select an image file.'); return; }
+    if (file.size > 4 * 1024 * 1024) { setMsg('Image must be under 4 MB.'); return; }
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      setAvatarForUser(currentUserId, ev.target.result);
+      setMsg('Profile picture updated!');
+      setTimeout(() => setMsg(''), 2000);
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  }
+
+  function remove() {
+    setAvatarForUser(currentUserId, null);
+    setMsg('Picture removed.');
+    setTimeout(() => setMsg(''), 1500);
+  }
+
+  return (
+    <div className="flex items-center gap-4 py-3 border-b border-dos-border/50">
+      <div className="relative shrink-0">
+        <UserAvatar userId={currentUserId} name={currentMember?.name} size={52} />
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-dos-accent text-white flex items-center justify-center hover:bg-dos-accent/90 transition-colors"
+          title="Change photo"
+        >
+          <Camera size={9} />
+        </button>
+        <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="text-xs font-medium text-dos-text">{currentMember?.name || 'Your profile'}</div>
+        <div className="text-[10px] text-dos-muted mt-0.5">{currentMember?.job_title || ''}</div>
+        <div className="flex items-center gap-2 mt-1.5">
+          <button type="button" onClick={() => fileInputRef.current?.click()} className="text-[10px] text-dos-accent hover:underline">
+            Upload / change photo
+          </button>
+          <span className="text-dos-border">·</span>
+          <button type="button" onClick={remove} className="text-[10px] text-dos-danger hover:underline">Remove</button>
+        </div>
+        {msg && <div className="text-[10px] text-dos-success mt-1">{msg}</div>}
+      </div>
+    </div>
+  );
+}
+
+function DisplayPreferencesSection({
+  currentMember, currentUserId, sidebarCollapsed, setSidebarCollapsed,
+}) {
+  return (
+    <div className="card">
+      <div className="flex items-center gap-2 mb-4 pb-3 border-b border-dos-border">
+        <SettingsIcon size={14} className="text-dos-accent" />
+        <h3 className="text-sm font-semibold">Display</h3>
+      </div>
+      <div className="space-y-1">
+        <ProfilePictureSection currentMember={currentMember} currentUserId={currentUserId} />
+        <TerminologySection currentUserId={currentUserId} />
+        <WorkflowTypeSection currentMember={currentMember} currentUserId={currentUserId} />
+        <div className="flex items-center justify-between py-2 border-b border-dos-border/50">
+          <span className="text-xs text-dos-muted">Collapsed sidebar</span>
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed((v) => !v)}
+            className={`w-10 h-5 rounded-full transition-all relative ${sidebarCollapsed ? 'bg-dos-accent' : 'bg-dos-surface2 border border-dos-border'}`}
+          >
+            <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all ${sidebarCollapsed ? 'left-5' : 'left-0.5'}`} />
+          </button>
+        </div>
+        <SettingRow label="Theme" value="Light" />
+        <SettingRow label="Current user id" value={currentUserId || '—'} />
+      </div>
+    </div>
+  );
+}
+
+// ── OKR Weight Configuration (CEO only) ───────────────────────────────────────
 
 const WORK_IMPACT_FACTORS = [
-  { key: 'dependency_influence', label: 'Dependency Influence' },
-  { key: 'delivery_urgency',     label: 'Delivery Urgency' },
-  { key: 'cross_team_leverage',  label: 'Cross-Team Leverage' },
-  { key: 'business_priority',    label: 'Business Priority' },
-  { key: 'strategic_alignment',  label: 'Strategic Alignment' },
+  { key: 'dependency_influence', label: 'Dependency Influence', desc: 'Downstream node centrality in the dependency graph' },
+  { key: 'delivery_urgency', label: 'Delivery Urgency', desc: 'Time-sensitivity relative to due date and project timeline' },
+  { key: 'cross_team_leverage', label: 'Cross-Team Leverage', desc: 'Whether this work unblocks or enables other departments' },
+  { key: 'business_priority', label: 'Business Priority', desc: 'Business value tag and risk band of the work item' },
+  { key: 'strategic_alignment', label: 'Strategic Alignment', desc: 'Linkage to individual, department, or company OKRs' },
 ];
 
 const CONTRIBUTION_FACTORS = [
-  { key: 'execution_pace',       label: 'Execution Pace' },
-  { key: 'due_date_discipline',  label: 'Due Date Discipline' },
-  { key: 'blocker_avoidance',    label: 'Blocker Avoidance' },
-  { key: 'activity_consistency', label: 'Activity Consistency' },
-  { key: 'collaboration_effect', label: 'Collaboration Effect' },
+  { key: 'execution_pace', label: 'Execution Pace', desc: 'Progress relative to how far through the project timeline we are' },
+  { key: 'due_date_discipline', label: 'Due Date Discipline', desc: 'On-time delivery track record vs overdue penalty' },
+  { key: 'blocker_avoidance', label: 'Blocker Avoidance', desc: 'Escalation history, disputes, and blocked-state frequency' },
+  { key: 'activity_consistency', label: 'Activity Consistency', desc: 'How recently the owner has been active on this work' },
+  { key: 'collaboration_effect', label: 'Collaboration Effect', desc: 'Whether completing this unblocks work in other departments' },
 ];
 
-function WeightGroup({ title, factors, values, onChange }) {
+const WEIGHT_PRESETS = {
+  default: {
+    label: 'Default',
+    work_impact: { dependency_influence: 0.35, delivery_urgency: 0.20, cross_team_leverage: 0.20, business_priority: 0.15, strategic_alignment: 0.10 },
+    contribution: { execution_pace: 0.30, due_date_discipline: 0.25, blocker_avoidance: 0.20, activity_consistency: 0.15, collaboration_effect: 0.10 },
+  },
+  balanced: {
+    label: 'Balanced',
+    work_impact: { dependency_influence: 0.20, delivery_urgency: 0.20, cross_team_leverage: 0.20, business_priority: 0.20, strategic_alignment: 0.20 },
+    contribution: { execution_pace: 0.20, due_date_discipline: 0.20, blocker_avoidance: 0.20, activity_consistency: 0.20, collaboration_effect: 0.20 },
+  },
+  delivery_first: {
+    label: 'Delivery-First',
+    work_impact: { dependency_influence: 0.25, delivery_urgency: 0.35, cross_team_leverage: 0.15, business_priority: 0.15, strategic_alignment: 0.10 },
+    contribution: { execution_pace: 0.35, due_date_discipline: 0.35, blocker_avoidance: 0.15, activity_consistency: 0.10, collaboration_effect: 0.05 },
+  },
+  strategic: {
+    label: 'Strategic Impact',
+    work_impact: { dependency_influence: 0.15, delivery_urgency: 0.15, cross_team_leverage: 0.25, business_priority: 0.20, strategic_alignment: 0.25 },
+    contribution: { execution_pace: 0.20, due_date_discipline: 0.15, blocker_avoidance: 0.15, activity_consistency: 0.25, collaboration_effect: 0.25 },
+  },
+};
+
+function WeightProportionBar({ factors, values }) {
+  const COLORS = ['#E11D48', '#7C3AED', '#0891B2', '#D97706', '#16A34A'];
+  const total = factors.reduce((s, f) => s + (parseFloat(values[f.key]) || 0), 0);
+  return (
+    <div className="flex rounded-full overflow-hidden h-2 w-full mt-1 mb-3">
+      {factors.map((f, i) => {
+        const pct = total > 0 ? ((parseFloat(values[f.key]) || 0) / total) * 100 : 0;
+        return (
+          <div
+            key={f.key}
+            title={`${f.label}: ${Math.round(pct)}%`}
+            style={{ width: `${pct}%`, background: COLORS[i % COLORS.length], minWidth: pct > 0 ? 2 : 0 }}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+function WeightGroup({ title, factors, values, onChange, onNormalize }) {
   const sum = factors.reduce((s, f) => s + (parseFloat(values[f.key]) || 0), 0);
   const sumOk = Math.abs(sum - 1) < 0.011;
   return (
     <div>
-      <div className="flex items-center justify-between mb-2">
+      <div className="flex items-center justify-between mb-1">
         <div className="text-xs font-semibold text-dos-text uppercase tracking-wider">{title}</div>
-        <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${sumOk ? 'text-dos-success bg-dos-success/10' : 'text-dos-danger bg-dos-danger/10'}`}>
-          Sum: {(sum * 100).toFixed(0)}%
-        </span>
+        <div className="flex items-center gap-2">
+          {!sumOk && (
+            <button type="button" onClick={() => onNormalize(factors, values)} className="text-[10px] text-dos-accent hover:underline">
+              Auto-normalize
+            </button>
+          )}
+          <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${sumOk ? 'text-dos-success bg-dos-success/10' : 'text-dos-danger bg-dos-danger/10'}`}>
+            {(sum * 100).toFixed(0)}%
+          </span>
+        </div>
       </div>
+      <WeightProportionBar factors={factors} values={values} />
       <div className="space-y-2">
         {factors.map((f) => (
-          <div key={f.key} className="flex items-center gap-3">
-            <span className="text-xs text-dos-muted w-40 shrink-0">{f.label}</span>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              step={5}
-              value={Math.round((parseFloat(values[f.key]) || 0) * 100)}
-              onChange={(e) => onChange(f.key, parseFloat(e.target.value) / 100)}
-              className="flex-1 accent-dos-accent"
-            />
-            <span className="text-xs font-mono text-dos-text w-9 text-right">
-              {Math.round((parseFloat(values[f.key]) || 0) * 100)}%
-            </span>
+          <div key={f.key} className="group">
+            <div className="flex items-center gap-3">
+              <div className="flex-1 min-w-0">
+                <span className="text-xs text-dos-text">{f.label}</span>
+                <div className="text-[10px] text-dos-muted/70 hidden group-hover:block leading-tight mt-0.5">{f.desc}</div>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={Math.round((parseFloat(values[f.key]) || 0) * 100)}
+                onChange={(e) => onChange(f.key, parseFloat(e.target.value) / 100)}
+                className="w-28 accent-dos-accent shrink-0"
+              />
+              <span className="text-xs font-mono text-dos-text w-8 text-right shrink-0">
+                {Math.round((parseFloat(values[f.key]) || 0) * 100)}%
+              </span>
+            </div>
           </div>
         ))}
       </div>
@@ -125,33 +385,60 @@ function WeightGroup({ title, factors, values, onChange }) {
 function OKRWeightsSection() {
   const [weights, setWeights] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState('');
+  const [msg, setMsg] = useState({ text: '', type: 'info' });
   const [open, setOpen] = useState(false);
+  const [activePreset, setActivePreset] = useState(null);
 
   useEffect(() => {
     if (!open || weights) return;
     fetchAuthJSON(`${API}/okr/weights`)
-      .then((res) => setWeights(res.data))
+      .then((res) => { setWeights(res.data); })
       .catch(() => {});
   }, [open, weights]);
 
   function updateFactor(group, key, value) {
     setWeights((prev) => ({ ...prev, [group]: { ...prev[group], [key]: value } }));
-    setMsg('');
+    setMsg({ text: '', type: 'info' });
+    setActivePreset(null);
+  }
+
+  function applyPreset(presetKey) {
+    const preset = WEIGHT_PRESETS[presetKey];
+    if (!preset) return;
+    setWeights({ work_impact: { ...preset.work_impact }, contribution: { ...preset.contribution } });
+    setActivePreset(presetKey);
+    setMsg({ text: '', type: 'info' });
+  }
+
+  function handleNormalize(factors, values) {
+    const groupKey = factors === WORK_IMPACT_FACTORS ? 'work_impact' : 'contribution';
+    const sum = factors.reduce((s, f) => s + (parseFloat(values[f.key]) || 0), 0);
+    if (sum === 0) return;
+    const normalized = {};
+    factors.forEach((f) => { normalized[f.key] = parseFloat(((parseFloat(values[f.key]) || 0) / sum).toFixed(3)); });
+    const normSum = Object.values(normalized).reduce((s, v) => s + v, 0);
+    normalized[factors[0].key] = parseFloat((normalized[factors[0].key] + (1 - normSum)).toFixed(3));
+    setWeights((prev) => ({ ...prev, [groupKey]: normalized }));
+    setActivePreset(null);
   }
 
   async function save() {
     setSaving(true);
-    setMsg('');
+    setMsg({ text: '', type: 'info' });
     try {
       await fetchAuthJSON(`${API}/okr/weights`, { method: 'PUT', body: JSON.stringify(weights) });
-      setMsg('Weights saved. Recalculate OKR Impact scores to apply changes.');
+      localStorage.setItem('dos_okr_stale', '1');
+      setMsg({ text: 'Weights saved — scores marked stale; recalculate on OKR Impact.', type: 'success' });
     } catch (e) {
-      setMsg(e.message || 'Save failed');
+      setMsg({ text: e.message || 'Save failed', type: 'error' });
     } finally {
       setSaving(false);
     }
   }
+
+  const wiSum = weights ? WORK_IMPACT_FACTORS.reduce((s, f) => s + (parseFloat(weights.work_impact?.[f.key]) || 0), 0) : 0;
+  const ctSum = weights ? CONTRIBUTION_FACTORS.reduce((s, f) => s + (parseFloat(weights.contribution?.[f.key]) || 0), 0) : 0;
+  const canSave = weights && Math.abs(wiSum - 1) < 0.011 && Math.abs(ctSum - 1) < 0.011;
 
   return (
     <div className="card">
@@ -161,36 +448,89 @@ function OKRWeightsSection() {
         <span className="ml-auto text-[10px] text-dos-muted bg-dos-surface2 border border-dos-border px-2 py-0.5 rounded-md">CEO / Founder only</span>
       </div>
       <p className="text-xs text-dos-muted mb-4 leading-relaxed">
-        Configure the relative importance of each factor in the OKR Impact scoring model. Changes apply the next time scores are recalculated.
+        Set how much each factor contributes to Work Impact and Contribution scores. Both groups must sum to 100%.
       </p>
-
-      <button
-        onClick={() => setOpen((v) => !v)}
-        className="text-xs text-dos-accent hover:underline mb-3"
-      >
-        {open ? '▲ Collapse weights' : '▼ Adjust weights'}
+      <button type="button" onClick={() => setOpen((v) => !v)} className="text-xs text-dos-accent hover:underline mb-3">
+        {open ? '▲ Collapse' : '▼ Configure weights'}
       </button>
-
       {open && weights && (
-        <div className="space-y-6 pt-2">
-          <WeightGroup
-            title="Work Impact Score"
-            factors={WORK_IMPACT_FACTORS}
-            values={weights.work_impact}
-            onChange={(k, v) => updateFactor('work_impact', k, v)}
-          />
-          <WeightGroup
-            title="Contribution Score"
-            factors={CONTRIBUTION_FACTORS}
-            values={weights.contribution}
-            onChange={(k, v) => updateFactor('contribution', k, v)}
-          />
-          {msg && <p className="text-xs text-dos-muted">{msg}</p>}
-          <button className="btn-primary" onClick={save} disabled={saving}>
-            {saving ? 'Saving…' : 'Save Weights'}
-          </button>
+        <div className="space-y-5 pt-2">
+          <div>
+            <div className="text-[10px] text-dos-muted uppercase tracking-wider mb-2 font-medium">Quick presets</div>
+            <div className="flex flex-wrap gap-1.5">
+              {Object.entries(WEIGHT_PRESETS).map(([key, preset]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => applyPreset(key)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+                    activePreset === key
+                      ? 'border-dos-accent text-dos-accent bg-dos-accent/10'
+                      : 'border-dos-border text-dos-muted hover:border-dos-accent/40 hover:text-dos-text'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="grid gap-6 md:grid-cols-2">
+            <WeightGroup
+              title="Work Impact Score"
+              factors={WORK_IMPACT_FACTORS}
+              values={weights.work_impact}
+              onChange={(k, v) => updateFactor('work_impact', k, v)}
+              onNormalize={(f, v) => handleNormalize(f, v)}
+            />
+            <WeightGroup
+              title="Contribution Score"
+              factors={CONTRIBUTION_FACTORS}
+              values={weights.contribution}
+              onChange={(k, v) => updateFactor('contribution', k, v)}
+              onNormalize={(f, v) => handleNormalize(f, v)}
+            />
+          </div>
+          {msg.text && (
+            <p className={`text-xs leading-relaxed ${msg.type === 'success' ? 'text-dos-success' : msg.type === 'error' ? 'text-dos-danger' : 'text-dos-muted'}`}>
+              {msg.text}
+            </p>
+          )}
+          <div className="flex items-center gap-3 pt-1">
+            <button className="btn-primary" onClick={save} disabled={saving || !canSave} title={!canSave ? 'Both groups must sum to 100%' : ''}>
+              {saving ? 'Saving…' : 'Save Weights'}
+            </button>
+            {!canSave && <span className="text-[10px] text-dos-danger">Both groups must sum to 100%</span>}
+          </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function SystemSection({ health }) {
+  return (
+    <div className="space-y-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <Section icon={Cpu} title="AI Provider Status">
+          <SettingRow label="API Key configured" badge={health?.api_key_set ? 'Yes' : 'No'} badgeColor={health?.api_key_set ? 'text-dos-success' : 'text-dos-danger'} />
+          <SettingRow label="Provider order" value="OpenAI → Gemini → Anthropic" />
+          <SettingRow label="Fallback strategy" badge="Auto on 429/quota" badgeColor="text-dos-accent" />
+        </Section>
+        <Section icon={Globe} title="Application">
+          <SettingRow label="Frontend" value="React 18 / Vite / Tailwind" />
+          <SettingRow label="Backend" value="Node.js / Express" />
+          <SettingRow label="Data" value="In-memory + persist" />
+        </Section>
+        <Section icon={Shield} title="Security & Auth">
+          <SettingRow label="Authentication" badge="JWT (dev)" badgeColor="text-dos-success" />
+          <SettingRow label="Org admin" badge="Owner / Admin" badgeColor="text-dos-accent" />
+          <SettingRow label="Audit log" badge="Available" badgeColor="text-dos-success" />
+        </Section>
+        <Section icon={Bell} title="Notifications">
+          <SettingRow label="Delivery" badge="In-app" badgeColor="text-dos-warning" />
+          <SettingRow label="Email invites" badge="Resend (if configured)" badgeColor="text-dos-accent" />
+        </Section>
+      </div>
     </div>
   );
 }
@@ -198,10 +538,11 @@ function OKRWeightsSection() {
 // ── Sub-settings nav ──────────────────────────────────────────────────────────
 
 const SETTINGS_TABS = [
-  { id: 'ui', label: 'Clock', shortLabel: 'Clock', icon: Clock, adminOnly: false },
+  { id: 'ui', label: 'Preferences', shortLabel: 'Prefs', icon: SettingsIcon, adminOnly: false },
   { id: 'organization', label: 'Organization', shortLabel: 'Org', icon: Building2, adminOnly: true },
   { id: 'integrations', label: 'Integrations', shortLabel: 'Apps', icon: Puzzle, adminOnly: true },
   { id: 'okr', label: 'OKR weights', shortLabel: 'OKR', icon: Target, adminOnly: true },
+  { id: 'system', label: 'System & AI', shortLabel: 'System', icon: Cpu, adminOnly: true },
 ];
 
 function SettingsSubNav({ activeTab, visibleTabs, onSelect }) {
@@ -343,7 +684,7 @@ function IntegrationsSection({ slackConnected, setSlackConnected }) {
   );
 }
 
-function UIPreferencesSection({ prefs, setPrefs, health }) {
+function ClockPreferencesSection({ prefs, setPrefs, health }) {
   return (
     <Section icon={Clock} title="Clock">
       <ToggleRow
@@ -406,7 +747,13 @@ function UIPreferencesSection({ prefs, setPrefs, health }) {
 export default function Settings() {
   const { data: health } = useHealthCheck();
   const { data } = useDummyData();
-  const { currentUserId, slackConnected, setSlackConnected } = useApp();
+  const {
+    currentUserId,
+    slackConnected,
+    setSlackConnected,
+    sidebarCollapsed,
+    setSidebarCollapsed,
+  } = useApp();
   const { prefs, setPrefs } = useClockPreferences();
   const [searchParams, setSearchParams] = useSearchParams();
   const currentMember = data?.team_members?.find((m) => m.id === currentUserId);
@@ -437,7 +784,7 @@ export default function Settings() {
     <div className="min-h-screen bg-dos-bg w-full max-w-none min-w-0">
       <PageHeader
         title="Settings"
-        subtitle={isSuperAdmin ? 'Choose a section below — organization, integrations, and clock' : 'Clock and timezone'}
+        subtitle={isSuperAdmin ? 'Preferences, organization, integrations, OKR weights, and system status' : 'Display preferences and clock'}
       />
 
       <div className="p-6 lg:p-8 w-full max-w-6xl min-w-0">
@@ -445,7 +792,17 @@ export default function Settings() {
           <SettingsSubNav activeTab={activeTab} visibleTabs={visibleTabs} onSelect={setTab} />
 
           <div className="flex-1 min-w-0 space-y-6">
-            {activeTab === 'ui' && <UIPreferencesSection prefs={prefs} setPrefs={setPrefs} health={health} />}
+            {activeTab === 'ui' && (
+              <div className="space-y-6">
+                <DisplayPreferencesSection
+                  currentMember={currentMember}
+                  currentUserId={currentUserId}
+                  sidebarCollapsed={sidebarCollapsed}
+                  setSidebarCollapsed={setSidebarCollapsed}
+                />
+                <ClockPreferencesSection prefs={prefs} setPrefs={setPrefs} health={health} />
+              </div>
+            )}
 
             {isSuperAdmin && activeTab === 'organization' && <SettingsOrganization />}
 
@@ -454,6 +811,8 @@ export default function Settings() {
             )}
 
             {isSuperAdmin && activeTab === 'okr' && <OKRWeightsSection />}
+
+            {isSuperAdmin && activeTab === 'system' && <SystemSection health={health} />}
           </div>
         </div>
       </div>

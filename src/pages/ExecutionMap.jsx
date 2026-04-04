@@ -10,15 +10,20 @@ import {
   EdgeLabelRenderer, BaseEdge, getSmoothStepPath, addEdge,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useLocation } from 'react-router-dom';
-import { Filter, AlertTriangle, Clock, CheckCircle, Plus, X, Home, ChevronDown, RotateCcw, ChevronsRight, PenLine } from 'lucide-react';
+import { Filter, AlertTriangle, Clock, CheckCircle, Circle, Plus, X, Home, ChevronDown, RotateCcw, ChevronsRight, PenLine, ArrowLeft, Sparkles, MapPin, PanelRight, Bell, Mail } from 'lucide-react';
 import { apiPost, API } from '../data/useDummyData';
 import { fetchAuthJSON } from '../lib/apiClient';
 import { useDummyData } from '../data/useDummyData';
 import { useApp } from '../context/AppContext';
 import { usePageState } from '../data/usePageState';
+import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
+import { WORKSPACE_ROLE } from '../lib/workspaceRole';
 import { OPEN_NODE_STORAGE_KEY } from '../lib/notificationNavigation';
+import { useTerminology } from '../hooks/useTerminology';
+import UserAvatar from '../components/UserAvatar';
+
 // ── Read a CSS variable from :root ────────────────────────────────────────────
 function cssVar(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -46,22 +51,36 @@ const STATUS_DOT = {
   blocked:          '#EF4444',
   in_progress:      '#3B82F6',
   resolved:         '#22C55E',
+  pending:          '#6B7280',
   pending_approval: '#F59E0B', // distinct from in_progress — employee Done awaits HOD
 };
-const STATUS_LABEL = { blocked: 'Blocked', in_progress: 'In Progress', resolved: 'Done', pending_approval: 'Pending Approval' };
-const STATUS_ICON  = { blocked: AlertTriangle, in_progress: Clock, resolved: CheckCircle, pending_approval: Clock };
+const STATUS_LABEL = { blocked: 'Blocked', in_progress: 'In Progress', resolved: 'Done', pending: 'Pending', pending_approval: 'Pending Approval' };
+const STATUS_ICON  = { blocked: AlertTriangle, in_progress: Clock, resolved: CheckCircle, pending: Circle, pending_approval: Clock };
 
-/** Stored `pending` is treated as in progress everywhere in the map UI */
+function normalizeMapNodeType(nodeType, canonicalType) {
+  if (canonicalType === 'dependency') return 'external';
+  if (canonicalType === 'approval_gate') return 'approval_gate';
+  if (nodeType === 'dependency') return 'external';
+  return nodeType || 'internal';
+}
+
 function mapDisplayStatus(status) {
   return status === 'pending' ? 'in_progress' : status;
 }
-function nodeMatchesStatusFilter(n, filter) {
-  if (filter === 'in_progress') return n.status === 'in_progress' || n.status === 'pending';
-  return n.status === filter;
+
+function nodeMatchesStatusFilter(node, filter) {
+  if (!node) return false;
+  return mapDisplayStatus(node.status) === filter;
 }
 
 // ── Dependency node card ───────────────────────────────────────────────────────
 function DependencyNode({ data, selected }) {
+  const { T, Ts } = useTerminology();
+  const navigate = useNavigate();
+  const { currentUserId } = useApp();
+  const [nudging, setNudging] = useState(false);
+  const [nudgeSent, setNudgeSent] = useState(false);
+  const [escalationRequired, setEscalationRequired] = useState(false);
   const vis = getNodeVisual(data.nodeType);
   const st = mapDisplayStatus(data.status);
   const dotColor = STATUS_DOT[st] || STATUS_DOT.in_progress;
@@ -69,6 +88,46 @@ function DependencyNode({ data, selected }) {
   const StatusIcon  = STATUS_ICON[st]  || Clock;
   const isApproval  = data.nodeType === 'approval_gate';
   const isOverdue   = data.dueDate && new Date(data.dueDate) < new Date() && data.status !== 'resolved';
+  const ownerId = data.ownerId;
+  const showMapNudge =
+    !!currentUserId &&
+    !!ownerId &&
+    ownerId !== currentUserId &&
+    (data.nodeType === 'external' || data.nodeType === 'dependency' || data.nodeType === 'approval_gate') &&
+    data.status !== 'resolved';
+
+  async function handleMapNudge(e) {
+    e.stopPropagation();
+    if (!data.id || nudging || nudgeSent) return;
+    setNudging(true);
+    try {
+      const result = await fetchAuthJSON(`${API}/nodes/${data.id}/nudge`, {
+        method: 'POST',
+        body: JSON.stringify({ from_user_id: currentUserId, test_mode: true }),
+      });
+      if (result.escalation_required) {
+        setEscalationRequired(true);
+      } else {
+        setNudgeSent(true);
+        setTimeout(() => setNudgeSent(false), 2500);
+      }
+    } catch {
+      /* ignore */
+    } finally {
+      setNudging(false);
+    }
+  }
+
+  function handleMapEscalate(e) {
+    e.stopPropagation();
+    if (!data.id) return;
+    try {
+      localStorage.setItem('dos:escalation_node', JSON.stringify(data.id));
+    } catch {
+      /* ignore */
+    }
+    navigate('/workflow/escalations', { state: { prefill: { node_id: data.id } } });
+  }
 
   if (data.nodeType === 'root') {
     return (
@@ -139,7 +198,7 @@ function DependencyNode({ data, selected }) {
           {data.hasChildren && (
             <button
               onClick={(e) => { e.stopPropagation(); data.onCollapse?.(data.id); }}
-              title={data.isCollapsed ? `Expand ${data.downstreamCount} hidden nodes` : 'Collapse downstream nodes'}
+              title={data.isCollapsed ? `Expand ${data.downstreamCount} hidden ${Ts}` : `Collapse downstream ${Ts}`}
               style={{
                 display: 'flex', alignItems: 'center', gap: 2,
                 background: data.isCollapsed ? `${vis.accent}22` : 'transparent',
@@ -177,6 +236,39 @@ function DependencyNode({ data, selected }) {
           <span style={{ color: dotColor, fontSize: 9 }}>{statusLabel}</span>
         </div>
       </div>
+
+      {showMapNudge && (
+        <div
+          style={{ borderTop: `1px solid ${vis.accent}15` }}
+          className="flex items-center justify-end gap-1 px-2 py-1"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {escalationRequired ? (
+            <button
+              type="button"
+              onClick={handleMapEscalate}
+              title="Escalate this node"
+              className="flex items-center justify-center w-7 h-7 rounded-md bg-dos-danger/15 border border-dos-danger/35 text-dos-danger hover:bg-dos-danger/25"
+            >
+              <Mail size={12} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleMapNudge}
+              disabled={nudging || nudgeSent}
+              title={nudgeSent ? 'Nudge sent' : 'Nudge owner'}
+              className={`flex items-center justify-center w-7 h-7 rounded-md border transition-colors ${
+                nudgeSent
+                  ? 'bg-dos-success/15 border-dos-success/40 text-dos-success'
+                  : 'bg-dos-surface2 border-dos-border text-dos-muted hover:text-dos-warning hover:border-dos-warning/40'
+              } disabled:opacity-60`}
+            >
+              <Bell size={12} className={nudgeSent ? 'animate-bounce' : ''} />
+            </button>
+          )}
+        </div>
+      )}
 
       <Handle type="source" position={Position.Right}
         style={{ background: vis.accent, border: 'none', width: 8, height: 8, right: -5, borderRadius: '50%' }} />
@@ -403,8 +495,12 @@ function computeDAGLayout(rawNodes, resolveOwnerFn, members, onOpen, onCollapse,
         type: 'dependency',
         position: sanitizePosition(savedPos, { x, y }),
         data: {
-          id: n.id, label: n.title, status: n.status, nodeType: n.type || 'internal',
-          phase: n.phase, owner: owner?.name || null, dueDate: n.due_date, onOpen,
+          id: n.id,
+          label: n.title,
+          status: n.status,
+          nodeType: normalizeMapNodeType(n.type, n.canonical_type),
+          phase: n.phase, owner: owner?.name || null, ownerId: n.owner_id || null,
+          dueDate: n.due_date, onOpen,
           onCollapse, isCollapsed: meta.isCollapsed || false,
           downstreamCount: meta.downstreamCount || 0, hasChildren: meta.hasChildren || false,
         },
@@ -462,6 +558,7 @@ function AddNodeModal({ context, onAdd, onClose, members = [], existingNodes = [
   const [dueDate, setDueDate]   = useState('');
   const [linkFromId, setLinkFromId] = useState('');
   const [saving, setSaving]     = useState(false);
+  const { T, TC } = useTerminology();
 
   const isToolbar = context?.mode === 'toolbar';
 
@@ -483,7 +580,7 @@ function AddNodeModal({ context, onAdd, onClose, members = [], existingNodes = [
       <form onSubmit={handleSubmit} className="bg-dos-surface border border-dos-border rounded-xl p-6 w-80 shadow-2xl space-y-4">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold text-dos-text">
-            {context?.mode === 'insert' ? 'Insert Node Between' : 'Add Node'}
+            {context?.mode === 'insert' ? `Insert ${TC} Between` : `Add ${TC}`}
           </h3>
           <button type="button" onClick={onClose} className="w-6 h-6 flex items-center justify-center rounded text-dos-muted hover:text-dos-text"><X size={14} /></button>
         </div>
@@ -501,7 +598,7 @@ function AddNodeModal({ context, onAdd, onClose, members = [], existingNodes = [
 
         <div>
           <label className="text-[10px] text-dos-muted uppercase tracking-wider block mb-1">Title</label>
-          <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} className="input-field text-sm" placeholder="Node title..." />
+          <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} className="input-field text-sm" placeholder={`${TC} title...`} />
         </div>
         <div>
           <label className="text-[10px] text-dos-muted uppercase tracking-wider block mb-1">Type</label>
@@ -521,7 +618,7 @@ function AddNodeModal({ context, onAdd, onClose, members = [], existingNodes = [
           </div>
         )}
         <div>
-          <label className="text-[10px] text-dos-muted uppercase tracking-wider block mb-1">Assignee (optional)</label>
+          <label className="text-[10px] text-dos-muted uppercase tracking-wider block mb-1">Assignee — determines who owns this task in the map</label>
           <select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className="input-field text-sm">
             <option value="">Unassigned</option>
             {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
@@ -534,7 +631,7 @@ function AddNodeModal({ context, onAdd, onClose, members = [], existingNodes = [
 
         <div className="flex gap-2 pt-1">
           <button type="submit" disabled={saving || !title.trim()} className="btn-primary flex-1 text-xs py-2 disabled:opacity-50">
-            {saving ? 'Adding…' : 'Add Node'}
+            {saving ? 'Adding…' : `Add ${TC}`}
           </button>
           <button type="button" onClick={onClose} className="btn-secondary text-xs py-2 px-3">Cancel</button>
         </div>
@@ -604,6 +701,7 @@ function WhiteboardDAGCanvas({ nodes, edges }) {
 }
 
 function WhiteboardWidget() {
+  const { T, Ts } = useTerminology();
   const { selectedProjectId } = useApp();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -693,8 +791,8 @@ function WhiteboardWidget() {
                 </div>
                 <div className="text-[11px] text-dos-muted mt-0.5">
                   {step === 'input' && 'Describe your project → structured dependency graph'}
-                  {step === 'review' && `${result?.nodes?.length || 0} nodes generated — review and push to map`}
-                  {step === 'success' && `${pushedCount} nodes added to the Execution Map`}
+                  {step === 'review' && `${result?.nodes?.length || 0} ${Ts} generated — review and push to map`}
+                  {step === 'success' && `${pushedCount} ${Ts} added to the Execution Map`}
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -786,8 +884,8 @@ function WhiteboardWidget() {
                     <CheckCircle size={28} className="text-dos-success" />
                   </div>
                   <div>
-                    <div className="text-sm font-bold text-dos-text">{pushedCount} node{pushedCount !== 1 ? 's' : ''} added to the Execution Map</div>
-                    <div className="text-xs text-dos-muted mt-1">They appear as standalone nodes. Connect them on the map.</div>
+                    <div className="text-sm font-bold text-dos-text">{pushedCount} {pushedCount !== 1 ? Ts : T} added to the Execution Map</div>
+                    <div className="text-xs text-dos-muted mt-1">They appear as standalone {Ts}. Connect them on the map.</div>
                   </div>
                   <button
                     onClick={() => { setStep('input'); setResult(null); setTranscript(''); setNodeApprovals({}); setError(null); }}
@@ -816,6 +914,144 @@ function WhiteboardWidget() {
         </div>
       )}
     </>
+  );
+}
+
+// ── Execution Map side panel ──────────────────────────────────────────────────
+// Shows per-person task breakdowns alongside the main canvas.
+// "Focus" button syncs the main canvas to that member's individual DAG view.
+// Project filter controls the same selectedProjectId used by the main canvas.
+function ExecMapPanel({ allProjects, selectedProjectId, setSelectedProjectId, allNodes, members, isCEO, isPM, isTeamLead, teamViewMemberId, setTeamViewMemberId, setMapMode, openDrawer, onClose }) {
+  const selectedProject = allProjects.find((p) => p.id === selectedProjectId) || allProjects[0];
+  const projectNodeIds = new Set(selectedProject?.node_ids || []);
+  const { Ts } = useTerminology();
+
+  const contributorIds = new Set(
+    (selectedProject?.workspace_contributor_ids || []).length > 0
+      ? selectedProject.workspace_contributor_ids
+      : (selectedProject?.stakeholders || []).map((s) => s.member_id)
+  );
+  const ceoid = members.find((m) => m.role_type === 'ceo')?.id;
+
+  // CEO sees all non-CEO members; PM/team_lead see workspace contributors
+  const panelMembers = isCEO
+    ? members.filter((m) => m.id !== ceoid)
+    : members.filter((m) => contributorIds.has(m.id) && m.id !== ceoid);
+
+  return (
+    <div className="w-80 shrink-0 border-l border-dos-border bg-dos-surface flex flex-col overflow-hidden">
+      {/* Header */}
+      <div className="flex items-center justify-between px-4 py-3 border-b border-dos-border shrink-0">
+        <div className="flex items-center gap-2">
+          <PanelRight size={13} className="text-dos-accent" />
+          <span className="text-xs font-semibold text-dos-text">Execution Map</span>
+        </div>
+        <button
+          onClick={onClose}
+          className="p-1 rounded-md hover:bg-dos-surface2 text-dos-muted hover:text-dos-text transition-colors"
+        >
+          <X size={13} />
+        </button>
+      </div>
+
+      {/* Project filter */}
+      {allProjects.length > 1 && (
+        <div className="px-4 py-2.5 border-b border-dos-border shrink-0">
+          <label className="text-[10px] text-dos-muted uppercase tracking-wider block mb-1.5">Project</label>
+          <select
+            value={selectedProjectId || ''}
+            onChange={(e) => setSelectedProjectId(e.target.value)}
+            className="w-full text-xs bg-dos-surface2 border border-dos-border rounded-lg px-2.5 py-1.5 text-dos-text focus:outline-none focus:ring-1 focus:ring-dos-accent"
+          >
+            {allProjects.map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {/* Per-member task breakdowns */}
+      <div className="flex-1 overflow-y-auto">
+        {panelMembers.length === 0 ? (
+          <div className="flex items-center justify-center h-24">
+            <p className="text-xs text-dos-muted italic">No workspace members found.</p>
+          </div>
+        ) : (
+          panelMembers.map((member) => {
+            const memberTasks = allNodes.filter(
+              (n) => n.owner_id === member.id &&
+                !n.parent_node_id &&
+                (projectNodeIds.size === 0 || projectNodeIds.has(n.id))
+            );
+            const blockedCount = memberTasks.filter((n) => n.status === 'blocked').length;
+            const resolvedCount = memberTasks.filter((n) => n.status === 'resolved').length;
+            const isActive = teamViewMemberId === member.id;
+
+            return (
+              <div
+                key={member.id}
+                className={`border-b border-dos-border/50 transition-colors ${isActive ? 'bg-dos-accent/5' : ''}`}
+              >
+                {/* Member row */}
+                <div className="flex items-center gap-2.5 px-4 py-2.5">
+                  <UserAvatar userId={member.id} name={member.name} size={24} />
+                  <div className="flex-1 min-w-0">
+                    <div className={`text-xs font-semibold truncate ${isActive ? 'text-dos-accent' : 'text-dos-text'}`}>
+                      {member.name}
+                    </div>
+                    <div className="flex items-center gap-2 text-[10px] text-dos-muted">
+                      <span>{memberTasks.length} {Ts}</span>
+                      {blockedCount > 0 && <span className="text-dos-danger font-semibold">{blockedCount} blocked</span>}
+                      {resolvedCount > 0 && <span className="text-dos-success">{resolvedCount} done</span>}
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setMapMode('team');
+                      setTeamViewMemberId(isActive ? null : member.id);
+                    }}
+                    title={isActive ? 'Back to full project view' : `Focus ${member.name}'s map`}
+                    className={`text-[10px] px-2 py-0.5 rounded-md border font-medium transition-all shrink-0 ${
+                      isActive
+                        ? 'bg-dos-accent text-white border-dos-accent'
+                        : 'text-dos-muted border-dos-border hover:text-dos-accent hover:border-dos-accent/40 hover:bg-dos-accent/5'
+                    }`}
+                  >
+                    {isActive ? 'Active' : 'Focus'}
+                  </button>
+                </div>
+
+                {/* Task list */}
+                {memberTasks.length > 0 ? (
+                  <div className="pb-2">
+                    {memberTasks.map((task) => {
+                      const dotColor = STATUS_DOT[task.status] || STATUS_DOT.pending;
+                      const isDone = task.status === 'resolved';
+                      const isBlocked = task.status === 'blocked';
+                      return (
+                        <button
+                          key={task.id}
+                          onClick={() => openDrawer(task.id)}
+                          className="w-full text-left px-4 pl-11 py-1 hover:bg-dos-surface2 transition-colors flex items-center gap-2 group"
+                        >
+                          <div style={{ width: 6, height: 6, borderRadius: '50%', background: dotColor, flexShrink: 0 }} />
+                          <span className={`flex-1 min-w-0 text-[11px] truncate transition-colors ${isDone ? 'line-through text-dos-muted' : 'text-dos-text group-hover:text-dos-accent'}`}>
+                            {task.title}
+                          </span>
+                          {isBlocked && <AlertTriangle size={9} className="text-dos-danger shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="px-4 pl-11 pb-2.5 text-[10px] text-dos-muted italic">No tasks in this project</p>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -849,21 +1085,23 @@ function ProjectSelector({ projects, selectedProjectId, setSelectedProjectId }) 
 }
 
 // ── Inner component ────────────────────────────────────────────────────────────
-const STATUS_FILTERS = ['all', 'dependencies', 'blocked', 'in_progress', 'resolved'];
+const STATUS_FILTERS = ['all', 'dependencies', 'blocked', 'in_progress', 'pending', 'resolved'];
 
 function ExecutionMapInner() {
   const { screenToFlowPosition, fitView } = useReactFlow();
-  const location = useLocation();
   const { data } = useDummyData();
   const queryClient = useQueryClient();
   const { openDrawer, resolveOwner, currentUserId, selectedProjectId, setSelectedProjectId } = useApp();
-  const [pendingOpenNodeId, setPendingOpenNodeId] = useState(null);
+  const mapLocation = useLocation();
+  const fromWorkspace = new URLSearchParams(mapLocation.search).get('from') === 'workspace';
+  const modeParam = new URLSearchParams(mapLocation.search).get('mode');
 
   const canvasBg   = cssVar('--dos-canvas-bg')  || '#0B0E14';
   const canvasGrid = cssVar('--dos-canvas-grid') || '#1E2330';
 
   const [statusFilter, setStatusFilter] = useState('all');
-  const [mapMode, setMapMode] = useState('personal'); // 'personal' | 'team'  — for CEO/PM/team_lead
+  const [showFilters, setShowFilters] = useState(false);
+  const [mapMode, setMapMode] = useState(() => modeParam === 'team' ? 'team' : 'personal'); // 'personal' | 'team'  — for CEO/PM/team_lead
   const [teamViewMemberId, setTeamViewMemberId] = useState(null);
   const [teamPanelOpen, setTeamPanelOpen] = useState(false);
   const [selectedTeamDept, setSelectedTeamDept] = useState(null);
@@ -871,15 +1109,21 @@ function ExecutionMapInner() {
   const [localNodes, setLocalNodes] = useState([]);
   const [localEdges, setLocalEdges] = useState([]);
   const [skipRootIds, setSkipRootIds] = useState([]);
+  const [reanalyzingDAG, setReanalyzingDAG] = useState(false);
+  const [execMapPanelOpen, setExecMapPanelOpen] = useState(false);
   // Node collapse: persisted per-project so collapse state survives refresh/navigation
   const [collapsedNodeIds, setCollapsedNodeIds] = usePageState(`map_collapsed_${selectedProjectId || 'default'}`, []);
   // Reset key: bumping this forces the sync effect to fire even when node IDs haven't changed
   const [resetKey, setResetKey] = useState(0);
 
-  // Per-filter positions: keyed by "projectId_filter" so each filter has its own layout
-  // Structure: { [projectId_filter]: { [nodeId]: { x, y } } }
+  // Per-filter positions: keyed separately for personal vs team mode.
+  // Personal mode:  per-user key so rearranging your own view never touches the shared layout.
+  // Team mode:      shared key — this IS the source-of-truth layout for the workspace.
+  // Structure: { [key]: { [nodeId]: { x, y } } }
   const [allPositions, setAllPositions] = usePageState('map_positions_v2', {});
-  const posKey = `${selectedProjectId || 'default'}_${statusFilter}`;
+  const posKey = mapMode === 'personal'
+    ? `personal_${currentUserId}_${selectedProjectId || 'default'}_${statusFilter}`
+    : `team_${selectedProjectId || 'default'}_${statusFilter}`;
   const currentPositions = allPositions[posKey] || {};
 
   const saveNodePosition = useCallback((nodeId, pos) => {
@@ -913,11 +1157,22 @@ function ExecutionMapInner() {
     });
   })();
 
-  // Role detection — role_type on team member (execution map modes)
+  // Role detection — combines persona + role_type field from team member data
+  const { workspaceRole } = useWorkspacePersona();
+  const { T: mapT, Ts: mapTs, TC: mapTC } = useTerminology();
+  const isDeptHead = workspaceRole === WORKSPACE_ROLE.HEAD_OF_DEPARTMENT;
   const currentMember = members.find((m) => m.id === currentUserId);
+
+  // role_type overrides: take precedence over rbac_tier-derived persona
   const isCEO      = currentMember?.role_type === 'ceo';
   const isPM       = currentMember?.role_type === 'pm';
   const isTeamLead = currentMember?.role_type === 'team_lead';
+  const canSeeTeamMode = isCEO || isPM || isTeamLead;
+
+  // Guard: if URL said mode=team but this user can't see team mode, fall back to personal
+  useEffect(() => {
+    if (!canSeeTeamMode && mapMode === 'team') setMapMode('personal');
+  }, [canSeeTeamMode, mapMode]);
 
   // CEO is always read-only.
   // Team leads and PM are read-only when viewing team maps; they can edit in their own personal map.
@@ -959,6 +1214,43 @@ function ExecutionMapInner() {
     setStatusFilter('all');
   }, [currentUserId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Notification / deep-link: open node drawer after navigating to the map
+  useEffect(() => {
+    if (mapLocation.pathname !== '/execution/map') return;
+    try {
+      const raw = sessionStorage.getItem(OPEN_NODE_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      const nodeId = parsed?.nodeId;
+      if (!nodeId) return;
+      sessionStorage.removeItem(OPEN_NODE_STORAGE_KEY);
+      if (parsed.projectId) setSelectedProjectId(parsed.projectId);
+      setTimeout(() => openDrawer(nodeId), 100);
+    } catch {
+      try {
+        sessionStorage.removeItem(OPEN_NODE_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+    }
+  }, [mapLocation.pathname, mapLocation.key, setSelectedProjectId, openDrawer]);
+
+  // If ?node=<id> is in the URL, auto-select the project containing that node and open its drawer.
+  // Runs once when allNodes first populates (data load).
+  useEffect(() => {
+    const targetNodeId = new URLSearchParams(mapLocation.search).get('node');
+    if (!targetNodeId || !allNodes.length) return;
+    // Find the project that owns this node
+    const nodeProjectMap = {};
+    allProjects.forEach((p) => (p.node_ids || []).forEach((nid) => { nodeProjectMap[nid] = p.id; }));
+    const targetNode = allNodes.find((n) => n.id === targetNodeId);
+    if (!targetNode) return;
+    const projectId = targetNode.project_id || nodeProjectMap[targetNodeId];
+    if (projectId) setSelectedProjectId(projectId);
+    // Small delay so the project filter settles before the drawer opens
+    setTimeout(() => openDrawer(targetNodeId), 100);
+  }, [allNodes.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // In team mode, CEO and PM need a dept selected — auto-pick first if none chosen.
   // PM uses their scoped dept list; CEO uses all departments.
   useEffect(() => {
@@ -973,43 +1265,15 @@ function ExecutionMapInner() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapMode, isCEO, isPM, selectedTeamDept, pmManagedDepts.length, allDepartments.length]);
 
-  // Notification / deep-link: open node drawer after navigating to the map
-  useEffect(() => {
-    if (location.pathname !== '/execution/map') return;
-    try {
-      const raw = sessionStorage.getItem(OPEN_NODE_STORAGE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      const nodeId = parsed?.nodeId;
-      if (!nodeId) return;
-      sessionStorage.removeItem(OPEN_NODE_STORAGE_KEY);
-      if (parsed.projectId) setSelectedProjectId(parsed.projectId);
-      setPendingOpenNodeId(nodeId);
-    } catch {
-      try {
-        sessionStorage.removeItem(OPEN_NODE_STORAGE_KEY);
-      } catch {
-        /* ignore */
-      }
-    }
-  }, [location.pathname, location.key, setSelectedProjectId]);
-
   const selectedProject  = allProjects.find((p) => p.id === selectedProjectId) || allProjects[0];
   const projectName      = selectedProject?.name || 'Project';
   const projectNodeIds   = new Set(selectedProject?.node_ids || []);
 
-  useEffect(() => {
-    if (!pendingOpenNodeId) return;
-    if (!allNodes.some((n) => n.id === pendingOpenNodeId)) {
-      setPendingOpenNodeId(null);
-      return;
-    }
-    if (projectNodeIds.size > 0 && !projectNodeIds.has(pendingOpenNodeId)) return;
-    openDrawer(pendingOpenNodeId);
-    setPendingOpenNodeId(null);
-  }, [pendingOpenNodeId, allNodes, projectNodeIds, openDrawer]);
-
-  const projectNodes = allNodes.filter((n) => projectNodeIds.size === 0 || projectNodeIds.has(n.id));
+  const projectNodes = allNodes.filter((n) =>
+    projectNodeIds.size === 0 ||
+    projectNodeIds.has(n.id) ||
+    (selectedProject?.id && n.project_id === selectedProject.id)
+  );
   const statusFiltered = statusFilter === 'all'
     ? projectNodes
     : statusFilter === 'dependencies'
@@ -1025,13 +1289,20 @@ function ExecutionMapInner() {
   // which status tab is active; the status filter is applied on the result.
   const buildPersonalScope = (userId) => {
     const ownedIds = new Set(
-      projectNodes.filter((n) => n.owner_id === userId).map((n) => n.id)
+      projectNodes.filter((n) => n.owner_id === userId && !n.parent_node_id).map((n) => n.id)
     );
     const depIds = new Set();
     projectNodes.filter((n) => n.owner_id === userId).forEach((n) => {
       (n.depends_on || []).forEach((id) => depIds.add(id));
     });
-    return statusFiltered.filter((n) => ownedIds.has(n.id) || depIds.has(n.id));
+    return statusFiltered
+      .filter((n) => ownedIds.has(n.id) || depIds.has(n.id))
+      .map((n) => {
+        if (ownedIds.has(n.id)) return n; // own work — keep original type
+        // Nodes this user depends on: surface as dependency or approval gate
+        // (mirrors the My Team individual-member view transformation)
+        return { ...n, type: n.type === 'approval_gate' ? 'approval_gate' : 'external' };
+      });
   };
 
   // Role-aware graph filter
@@ -1044,11 +1315,29 @@ function ExecutionMapInner() {
 
     // Team mode: existing team/dept drill-down logic
     if ((isTeamLead || isPM) && teamViewMemberId) {
-      // Member drill-down spans all projects visible to this user
+      // Individual member perspective: their own work stays as tasks;
+      // what they are waiting on (owned by someone else) is translated to dependency/approval types.
       const memberBase = statusFilter === 'all'
         ? allNodes
         : allNodes.filter((n) => nodeMatchesStatusFilter(n, statusFilter));
-      return memberBase.filter((n) => n.owner_id === teamViewMemberId);
+      const ownedIds = new Set(
+        memberBase.filter((n) => n.owner_id === teamViewMemberId).map((n) => n.id)
+      );
+      // Nodes this person is blocked by / waiting on from other people
+      const waitingOnIds = new Set();
+      memberBase.filter((n) => n.owner_id === teamViewMemberId).forEach((n) => {
+        (n.depends_on || []).forEach((depId) => {
+          const dep = allNodes.find((d) => d.id === depId);
+          if (dep && dep.owner_id !== teamViewMemberId) waitingOnIds.add(depId);
+        });
+      });
+      return memberBase
+        .filter((n) => ownedIds.has(n.id) || waitingOnIds.has(n.id))
+        .map((n) => {
+          if (ownedIds.has(n.id)) return n; // their own work — keep original type
+          // What they're waiting on: surface as dependency or approval gate
+          return { ...n, type: n.type === 'approval_gate' ? 'approval_gate' : 'external' };
+        });
     }
     if ((isCEO || isPM) && selectedTeamDept) {
       const deptMemberIds = new Set(members.filter((m) => m.department === selectedTeamDept).map((m) => m.id));
@@ -1058,10 +1347,9 @@ function ExecutionMapInner() {
         : allNodes.filter((n) => nodeMatchesStatusFilter(n, statusFilter));
       return teamBase.filter((n) => deptMemberIds.has(n.owner_id));
     }
-    // Team lead team mode with no specific member selected — show all direct-report nodes
+    // Team lead "All in [workspace]" — show full project DAG as source-of-truth
     if (isTeamLead) {
-      const reportIds = new Set(myReports.map((m) => m.id));
-      return statusFiltered.filter((n) => reportIds.has(n.owner_id));
+      return statusFiltered;
     }
     // CEO/PM in team mode with no dept chosen yet — show nothing until auto-select kicks in
     if (isCEO || isPM) return [];
@@ -1182,7 +1470,7 @@ function ExecutionMapInner() {
       .map((e) => `${e.id}:${e.animated ? '1' : '0'}:${String(e.style?.stroke ?? '')}`)
       .sort()
       .join('|');
-    const fullSig = `${ids}|${dataSig}|${edgeSig}|r${resetKey}`;
+    const fullSig = `${ids}|${dataSig}|${edgeSig}|r${resetKey}|m${mapMode}`;
     if (fullSig === prevSyncRef.current.fullSig) return;
 
     const prevIds = prevSyncRef.current.ids;
@@ -1191,13 +1479,12 @@ function ExecutionMapInner() {
 
     setNodes(layoutNodes);
     setEdges(layoutEdges);
-
     if (ids !== prevIds || resetKey !== prevReset) {
       requestAnimationFrame(() => {
         fitView({ padding: 0.18, duration: 300 });
       });
     }
-  }, [layoutNodes, layoutEdges, setNodes, setEdges, fitView, resetKey]);
+  }, [layoutNodes, layoutEdges, setNodes, setEdges, fitView, resetKey, mapMode]);
 
   // ── Connect existing nodes by drag ─────────────────────────────────────────
   const onConnect = useCallback((connection) => {
@@ -1256,7 +1543,7 @@ function ExecutionMapInner() {
     const tempId  = `node_temp_${Date.now()}`;
     const isDrag  = context?.mode === 'drag';
     const dragFrom = isDrag && context.fromId && context.fromId !== '__root__' ? context.fromId : null;
-    const tempNode = { id: tempId, title, type, depends_on: dragFrom ? [dragFrom] : [], status: 'in_progress', owner: owner || null };
+    const tempNode = { id: tempId, title, type, depends_on: dragFrom ? [dragFrom] : [], status: 'pending', owner: owner || null };
 
     // Optimistic: add temp node + mark as standalone only if no real parent
     setLocalNodes((prev) => [...prev, tempNode]);
@@ -1372,6 +1659,23 @@ function ExecutionMapInner() {
       // Refresh data so NodeDrawer can find the real node
       await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
       queryClient.invalidateQueries({ queryKey: ['projects', currentUserId] });
+
+      // If the node was added without an explicit connection context (standalone toolbar add),
+      // give the background AI ~3 seconds to compute DAG placement then apply high-confidence suggestions.
+      if (!dragFrom && !insertContext && node?.id) {
+        setTimeout(async () => {
+          try {
+            const result = await fetchAuthJSON(`${API}/nodes/${node.id}/apply-ai-connections`, { method: 'POST' });
+            if (result?.applied?.length > 0) {
+              // AI connected the node — remove it from standalone list and refresh
+              setSkipRootIds((prev) => prev.filter((id) => id !== node.id));
+              await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
+            }
+          } catch {
+            // Non-critical — node stays standalone if AI placement fails
+          }
+        }, 3500); // 3.5s lets the background AI call finish before we read results
+      }
     } catch (err) {
       console.error('Failed to persist node:', err);
     }
@@ -1381,7 +1685,8 @@ function ExecutionMapInner() {
     all:          projectNodes.length,
     dependencies: projectNodes.filter((n) => n.owner_id !== currentUserId && n.type !== 'approval_gate' && n.status !== 'resolved').length,
     blocked:      projectNodes.filter((n) => n.status === 'blocked').length,
-    in_progress:  projectNodes.filter((n) => n.status === 'in_progress' || n.status === 'pending').length,
+    in_progress:  projectNodes.filter((n) => n.status === 'in_progress').length,
+    pending:          projectNodes.filter((n) => n.status === 'pending').length,
     resolved:         projectNodes.filter((n) => n.status === 'resolved').length,
     pending_approval: projectNodes.filter((n) => n.status === 'pending_approval').length,
   };
@@ -1391,10 +1696,22 @@ function ExecutionMapInner() {
       {/* Toolbar */}
       <div className="flex items-center justify-between px-5 py-3 border-b border-dos-border bg-dos-surface/90 shrink-0 gap-3 flex-wrap">
         <div className="flex items-center gap-3 flex-wrap">
-          <ProjectSelector projects={allProjects} selectedProjectId={selectedProject?.id || null} setSelectedProjectId={setSelectedProjectId} />
-          <div className="w-px h-4 bg-dos-border hidden sm:block" />
-          <div className="flex items-center gap-1.5">
-            <Filter size={12} className="text-dos-muted" />
+          {/* Project switcher — visible to all users */}
+          <ProjectSelector
+            projects={allProjects}
+            selectedProjectId={selectedProjectId}
+            setSelectedProjectId={setSelectedProjectId}
+          />
+          <button
+            onClick={() => setShowFilters((v) => !v)}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-all border ${
+              showFilters ? 'bg-dos-accent/10 border-dos-accent/30 text-dos-accent' : 'border-dos-border text-dos-muted hover:text-dos-text hover:bg-dos-surface2'
+            }`}
+          >
+            <Filter size={11} />
+            Filter{statusFilter !== 'all' ? ' •' : ''}
+          </button>
+          {showFilters && (
             <div className="flex gap-1 flex-wrap">
               {STATUS_FILTERS.map((f) => (
                 <button
@@ -1408,11 +1725,11 @@ function ExecutionMapInner() {
                 </button>
               ))}
             </div>
-          </div>
+          )}
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {/* Personal / Team toggle — admin-level users only */}
+          {/* Personal / Team toggle — team leads, PMs, and CEO */}
           {(isCEO || isPM || isTeamLead) && (
             <div className="flex gap-0.5 bg-dos-surface2 border border-dos-border rounded-lg p-0.5">
               <button
@@ -1429,29 +1746,59 @@ function ExecutionMapInner() {
                   mapMode === 'team' ? 'bg-dos-accent text-white' : 'text-dos-muted hover:text-dos-text'
                 }`}
               >
-                {isTeamLead ? 'My Team' : isCEO ? 'Teams' : 'Team'}
+                My Team
               </button>
             </div>
           )}
           {mapReadOnly && (
-            <span
-              className="text-[10px] text-dos-muted bg-dos-surface2 border border-dos-border px-2 py-1 rounded-md max-w-[220px]"
-              title={
-                isCEO
-                  ? 'CEO role: organization execution map is always read-only.'
-                  : 'Team map: PM / team lead roles cannot edit here — use My Map to edit your personal flow.'
-              }
-            >
+            <span className="text-[10px] text-dos-muted bg-dos-surface2 border border-dos-border px-2 py-1 rounded-md">
               View only
-              <span className="block text-[9px] font-normal opacity-90 mt-0.5">
-                {isCEO ? 'CEO · map is read-only' : 'Team view · use My Map to edit'}
-              </span>
             </span>
+          )}
+          {/* Reanalyze DAG — available in team mode full-project view to infer task relationships */}
+          {mapMode === 'team' && !teamViewMemberId && selectedProjectId && (
+            <button
+              onClick={async () => {
+                if (reanalyzingDAG) return;
+                setReanalyzingDAG(true);
+                try {
+                  await fetchAuthJSON(`${API}/nodes/reanalyze-dag`, {
+                    method: 'POST',
+                    body: JSON.stringify({ project_id: selectedProjectId }),
+                  });
+                  clearCurrentPositions();
+                  await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
+                } catch { /* non-critical */ } finally {
+                  setReanalyzingDAG(false);
+                }
+              }}
+              disabled={reanalyzingDAG}
+              title="Use AI to infer dependency connections between all tasks in this workspace"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-dos-surface2 border border-dos-border text-dos-muted hover:text-dos-text text-xs transition-all disabled:opacity-50"
+            >
+              <Sparkles size={11} className={reanalyzingDAG ? 'animate-pulse text-dos-accent' : ''} />
+              <span className="hidden sm:inline">{reanalyzingDAG ? 'Analyzing…' : 'Infer Connections'}</span>
+            </button>
           )}
           {localNodes.length > 0 && (
             <span className="text-[10px] text-dos-warning bg-dos-warning/10 border border-dos-warning/20 px-2 py-1 rounded-md">
               {localNodes.length} saving…
             </span>
+          )}
+          {/* Execution Map side panel toggle — team mode only */}
+          {canSeeTeamMode && mapMode === 'team' && (
+            <button
+              onClick={() => setExecMapPanelOpen((v) => !v)}
+              title="Toggle per-person Execution Map panel"
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs transition-all ${
+                execMapPanelOpen
+                  ? 'bg-dos-accent/10 border-dos-accent/30 text-dos-accent'
+                  : 'bg-dos-surface2 border-dos-border text-dos-muted hover:text-dos-text'
+              }`}
+            >
+              <PanelRight size={11} />
+              <span className="hidden sm:inline">Execution Map</span>
+            </button>
           )}
           {!mapReadOnly && (
             <>
@@ -1471,15 +1818,15 @@ function ExecutionMapInner() {
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-dos-accent text-white text-xs font-medium hover:bg-dos-accent/80 transition-all"
               >
                 <Plus size={12} />
-                Add Node
+                Add {mapTC}
               </button>
             </>
           )}
           <div className="text-xs text-dos-muted hidden lg:block">
-            {mapReadOnly && isCEO
-              ? 'CEO: execution map is read-only in both My Map and Team views.'
+            {mapReadOnly && mapMode === 'personal'
+              ? 'Viewing your own map · Switch to Team to see team execution'
               : mapReadOnly && mapMode === 'team'
-              ? 'Team map is read-only for your role — open My Map to add or move nodes.'
+              ? 'Click a node to view details · Use the team panel to switch views'
               : 'Click node · Drag handle to connect · + on edge to insert'}
           </div>
         </div>
@@ -1507,13 +1854,14 @@ function ExecutionMapInner() {
           </div>
           <div className="flex items-center gap-1.5">
             <Home size={9} />
-            <span>Root node</span>
+            <span>Root task</span>
           </div>
         </div>
       </div>
 
       {/* Canvas */}
-      <div className="flex-1 relative">
+      <div className="flex-1 flex min-h-0">
+      <div className="relative flex-1 min-w-0">
         {/* Team panel — visible to team leads, PMs, and CEO in team mode only */}
         {(isTeamLead || isPM || isCEO) && mapMode === 'team' && (
           <div className="absolute top-4 left-4 z-10">
@@ -1528,10 +1876,8 @@ function ExecutionMapInner() {
             >
               <span>
                 {teamViewMemberId
-                  ? myReports.find((r) => r.id === teamViewMemberId)?.name || 'Team'
-                  : isTeamLead
-                  ? 'My Team'
-                  : selectedTeamDept || 'Teams'}
+                  ? members.find((r) => r.id === teamViewMemberId)?.name || 'Team'
+                  : `All in ${selectedProject?.workspace_name || selectedProject?.name || 'Workspace'}`}
               </span>
               <ChevronDown size={12} className={`transition-transform ${teamPanelOpen ? 'rotate-180' : ''}`} />
             </button>
@@ -1567,7 +1913,7 @@ function ExecutionMapInner() {
                             </div>
                             <div className="shrink-0 text-right">
                               {blockedCount > 0 && <div className="text-[9px] text-dos-danger font-semibold">{blockedCount} blocked</div>}
-                              <div className="text-[9px] text-dos-muted">{nodeCount} nodes</div>
+                              <div className="text-[9px] text-dos-muted">{nodeCount} {mapTs}</div>
                             </div>
                           </button>
                         );
@@ -1576,185 +1922,85 @@ function ExecutionMapInner() {
                   </>
                 )}
 
-                {/* PM view: team switcher + member drill-down within selected team — no All Teams */}
-                {isPM && (
-                  <>
-                    <div className="px-3 py-2 border-b border-dos-border">
-                      <div className="text-[10px] text-dos-muted uppercase tracking-wider font-semibold">Teams</div>
-                    </div>
-                    <div className="py-1">
-                      {pmManagedDepts.map((dept) => {
-                        const deptMembers = members.filter((m) => m.department === dept);
-                        const isSelected = selectedTeamDept === dept;
-                        return (
-                          <button
-                            key={dept}
-                            onClick={() => { setSelectedTeamDept(dept); setTeamViewMemberId(null); }}
-                            className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-center gap-2 ${
-                              isSelected ? 'bg-dos-accent/15 text-dos-accent font-medium' : 'text-dos-muted hover:text-dos-text hover:bg-dos-surface2'
-                            }`}
-                          >
-                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isSelected ? 'bg-dos-accent' : 'bg-dos-muted/40'}`} />
-                            <div className="flex-1 truncate">{dept}</div>
-                            <div className="text-[9px] text-dos-muted shrink-0">{deptMembers.length}p</div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {/* Member list for selected dept */}
-                    {selectedTeamDept && (() => {
-                      const deptReports = myReports.filter((r) => r.department === selectedTeamDept);
-                      if (!deptReports.length) return null;
-                      return (
-                        <div className="border-t border-dos-border">
-                          <div className="px-3 py-2">
-                            <div className="text-[10px] text-dos-muted uppercase tracking-wider font-semibold">{selectedTeamDept} — Members</div>
-                          </div>
-                          <div className="py-1">
+                {/* PM + Team Lead view: workspace-scoped — "All in [workspace]" + individual perspectives */}
+                {(isPM || isTeamLead) && (() => {
+                  const workspaceName = selectedProject?.workspace_name || selectedProject?.name || 'Workspace';
+                  // Workspace members: all contributors to the selected project who have tasks,
+                  // falling back to all stakeholders. Not limited to direct reports —
+                  // a team lead may manage a workspace with contributors from other teams.
+                  const contributorIds = new Set(
+                    (selectedProject?.workspace_contributor_ids || []).length > 0
+                      ? selectedProject.workspace_contributor_ids
+                      : (selectedProject?.stakeholders || []).map((s) => s.member_id)
+                  );
+                  // Exclude the current user and CEO (super_admin) — they don't appear as drillable members
+                  const ceoid = members.find((m) => m.role_type === 'ceo')?.id;
+                  const workspaceMembers = members.filter(
+                    (m) => contributorIds.has(m.id) && m.id !== currentUserId && m.id !== ceoid
+                  );
+                  return (
+                    <>
+                      <div className="px-3 py-2 border-b border-dos-border">
+                        <div className="text-[10px] text-dos-muted uppercase tracking-wider font-semibold truncate">{workspaceName}</div>
+                      </div>
+                      <div className="py-1">
+                        {/* All combined view */}
+                        <button
+                          onClick={() => { setTeamViewMemberId(null); setTeamPanelOpen(false); }}
+                          className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-center gap-2 ${
+                            !teamViewMemberId ? 'bg-dos-accent/15 text-dos-accent font-medium' : 'text-dos-muted hover:text-dos-text hover:bg-dos-surface2'
+                          }`}
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-dos-accent shrink-0" />
+                          <span className="flex-1 truncate">All in {workspaceName}</span>
+                        </button>
+                        {/* Individual member perspectives */}
+                        {workspaceMembers.map((report) => {
+                          const nodeCount = allNodes.filter((n) => n.owner_id === report.id).length;
+                          const blockedCount = allNodes.filter((n) => n.owner_id === report.id && n.status === 'blocked').length;
+                          const isSelected = teamViewMemberId === report.id;
+                          return (
                             <button
-                              onClick={() => { setTeamViewMemberId(null); setTeamPanelOpen(false); }}
+                              key={report.id}
+                              onClick={() => { setTeamViewMemberId(isSelected ? null : report.id); setTeamPanelOpen(false); }}
                               className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-center gap-2 ${
-                                !teamViewMemberId ? 'bg-dos-accent/15 text-dos-accent font-medium' : 'text-dos-muted hover:text-dos-text hover:bg-dos-surface2'
+                                isSelected ? 'bg-dos-accent/15 text-dos-accent font-medium' : 'text-dos-muted hover:text-dos-text hover:bg-dos-surface2'
                               }`}
                             >
-                              <span className="w-1.5 h-1.5 rounded-full bg-dos-accent shrink-0" />
-                              All in {selectedTeamDept}
-                            </button>
-                            {deptReports.map((report) => {
-                              const nodeCount = allNodes.filter((n) => n.owner_id === report.id).length;
-                              const blockedCount = allNodes.filter((n) => n.owner_id === report.id && n.status === 'blocked').length;
-                              const ini = report.name.split(' ').map((p) => p[0]).join('').slice(0, 2).toUpperCase();
-                              const isSelected = teamViewMemberId === report.id;
-                              return (
-                                <button
-                                  key={report.id}
-                                  onClick={() => { setTeamViewMemberId(isSelected ? null : report.id); setTeamPanelOpen(false); }}
-                                  className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-center gap-2 ${
-                                    isSelected ? 'bg-dos-accent/15 text-dos-accent font-medium' : 'text-dos-muted hover:text-dos-text hover:bg-dos-surface2'
-                                  }`}
-                                >
-                                  <div style={{ width: 20, height: 20, borderRadius: '50%', background: isSelected ? 'rgba(108,92,231,0.25)' : 'rgba(108,92,231,0.12)', color: '#6C5CE7', fontSize: 8, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                                    {ini}
-                                  </div>
-                                  <div className="flex-1 min-w-0">
-                                    <div className="truncate">{report.name}</div>
-                                    <div className="text-[10px] text-dos-muted truncate">{report.job_title}</div>
-                                  </div>
-                                  <div className="shrink-0 text-right">
-                                    {blockedCount > 0 && <div className="text-[9px] text-dos-danger font-semibold">{blockedCount}</div>}
-                                    <div className="text-[9px] text-dos-muted">{nodeCount}n</div>
-                                  </div>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      );
-                    })()}
-                    {teamPanelOpen && (
-                      <div className="border-t border-dos-border p-2">
-                        <button onClick={() => setTeamPanelOpen(false)} className="w-full text-xs text-dos-muted hover:text-dos-text py-1 transition-colors">Close</button>
-                      </div>
-                    )}
-                  </>
-                )}
-
-                {/* Team lead view: own department members only */}
-                {isTeamLead && (
-                  <>
-                    <div className="px-3 py-2 border-b border-dos-border">
-                      <div className="text-[10px] text-dos-muted uppercase tracking-wider">{currentMember?.department || 'My Team'}</div>
-                    </div>
-                    <div className="py-1">
-                      <button
-                        onClick={() => { setTeamViewMemberId(null); setTeamPanelOpen(false); }}
-                        className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-center gap-2 ${
-                          teamViewMemberId === null
-                            ? 'bg-dos-accent/15 text-dos-accent font-medium'
-                            : 'text-dos-muted hover:text-dos-text hover:bg-dos-surface2'
-                        }`}
-                      >
-                        <span className="w-1.5 h-1.5 rounded-full bg-dos-accent shrink-0" />
-                        All nodes
-                      </button>
-                      {myReports.map((report) => {
-                        const nodeCount = allNodes.filter((n) => n.owner_id === report.id).length;
-                        const blockedCount = allNodes.filter((n) => n.owner_id === report.id && n.status === 'blocked').length;
-                        const ini = report.name.split(' ').map((p) => p[0]).join('').slice(0, 2).toUpperCase();
-                        const isSelected = teamViewMemberId === report.id;
-                        return (
-                          <button
-                            key={report.id}
-                            onClick={() => { setTeamViewMemberId(isSelected ? null : report.id); setTeamPanelOpen(false); }}
-                            className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-center gap-2 ${
-                              isSelected
-                                ? 'bg-dos-accent/15 text-dos-accent font-medium'
-                                : 'text-dos-muted hover:text-dos-text hover:bg-dos-surface2'
-                            }`}
-                          >
-                            <div style={{ width: 20, height: 20, borderRadius: '50%', background: isSelected ? 'rgba(108,92,231,0.25)' : 'rgba(108,92,231,0.12)', color: '#6C5CE7', fontSize: 8, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                              {ini}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="truncate">{report.name}</div>
-                              <div className="text-[10px] text-dos-muted truncate">{report.job_title}</div>
-                            </div>
-                            <div className="shrink-0 text-right">
-                              {blockedCount > 0 && <div className="text-[9px] text-dos-danger font-semibold">{blockedCount} blocked</div>}
-                              <div className="text-[9px] text-dos-muted">{nodeCount} nodes</div>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {/* Pending approvals for team lead's reports */}
-                    {(() => {
-                      const pendingNodes = projectNodes.filter((n) =>
-                        n.status === 'pending_approval' &&
-                        myReports.some((r) => r.id === n.owner_id)
-                      );
-                      if (!pendingNodes.length) return null;
-                      return (
-                        <div className="border-t border-dos-border">
-                          <div className="px-3 py-2 flex items-center gap-1.5">
-                            <span className="text-[10px] font-semibold text-dos-warning uppercase tracking-wider">Pending Approval</span>
-                            <span className="text-[9px] bg-dos-warning/15 text-dos-warning border border-dos-warning/25 px-1.5 py-0.5 rounded-full font-bold">{pendingNodes.length}</span>
-                          </div>
-                          {pendingNodes.map((n) => {
-                            const owner = myReports.find((r) => r.id === n.owner_id);
-                            return (
-                              <div key={n.id} className="px-3 py-2 border-t border-dos-border/50">
-                                <div className="text-xs text-dos-text truncate mb-1">{n.title}</div>
-                                {owner && <div className="text-[10px] text-dos-muted mb-2">{owner.name}</div>}
-                                <div className="flex gap-1.5">
-                                  <button
-                                    onClick={() => handleApproveNode(n.id)}
-                                    className="flex-1 py-1 rounded-md bg-dos-success/15 text-dos-success border border-dos-success/30 text-[10px] font-semibold hover:bg-dos-success/25 transition-colors"
-                                  >
-                                    Approve
-                                  </button>
-                                  <button
-                                    onClick={() => handleRejectNode(n.id)}
-                                    className="flex-1 py-1 rounded-md bg-dos-danger/10 text-dos-danger border border-dos-danger/25 text-[10px] font-semibold hover:bg-dos-danger/20 transition-colors"
-                                  >
-                                    Reject
-                                  </button>
-                                </div>
+                              <UserAvatar userId={report.id} name={report.name} size={20} />
+                              <div className="flex-1 min-w-0">
+                                <div className="truncate">{report.name}</div>
+                                <div className="text-[10px] text-dos-muted truncate">{report.job_title}</div>
                               </div>
-                            );
-                          })}
-                        </div>
-                      );
-                    })()}
-                  </>
-                )}
+                              <div className="shrink-0 text-right">
+                                {blockedCount > 0 && <div className="text-[9px] text-dos-danger font-semibold">{blockedCount}</div>}
+                                <div className="text-[9px] text-dos-muted">{nodeCount}n</div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  );
+                })()}
+
 
               </div>
             )}
           </div>
         )}
         {!mapReadOnly && <WhiteboardWidget />}
+        {mapMode === 'personal' && filteredRaw.length === 0 && (
+          <div className="flex flex-col items-center justify-center h-full gap-3 text-center">
+            <div className="w-16 h-16 rounded-2xl bg-dos-surface2 border border-dos-border flex items-center justify-center">
+              <MapPin size={24} className="text-dos-muted" />
+            </div>
+            <p className="text-dos-text text-sm font-medium">No tasks assigned to you</p>
+            <p className="text-dos-muted text-xs max-w-xs">
+              Tasks appear here when you are set as the assignee. Switch to My Team to see the full project DAG.
+            </p>
+          </div>
+        )}
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -1782,7 +2028,27 @@ function ExecutionMapInner() {
             style={{ background: 'rgb(var(--dos-surface))', border: '1px solid rgb(var(--dos-border))', borderRadius: 8 }}
           />
         </ReactFlow>
-      </div>
+      </div> {/* end main map */}
+
+      {/* Execution Map right panel */}
+      {execMapPanelOpen && canSeeTeamMode && mapMode === 'team' && (
+        <ExecMapPanel
+          allProjects={allProjects}
+          selectedProjectId={selectedProjectId}
+          setSelectedProjectId={setSelectedProjectId}
+          allNodes={allNodes}
+          members={members}
+          isCEO={isCEO}
+          isPM={isPM}
+          isTeamLead={isTeamLead}
+          teamViewMemberId={teamViewMemberId}
+          setTeamViewMemberId={setTeamViewMemberId}
+          setMapMode={setMapMode}
+          openDrawer={openDrawer}
+          onClose={() => setExecMapPanelOpen(false)}
+        />
+      )}
+      </div> {/* end canvas flex row */}
 
       {addModal && !mapReadOnly && (
         <AddNodeModal context={addModal} members={members} existingNodes={projectNodes} onAdd={handleAddNode} onClose={() => setAddModal(null)} />
@@ -1806,8 +2072,17 @@ function MapLoading() {
 
 // ── Outer wrapper — key resets ReactFlow when project changes ─────────────────
 export default function ExecutionMap() {
-  const { selectedProjectId } = useApp();
+  const { selectedProjectId, setSelectedProjectId } = useApp();
   const { data } = useDummyData();
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const fromWorkspace = params.get('from') === 'workspace';
+
+  // If ?project_id= is provided (e.g. from "View in graph" button), pre-select that project
+  useEffect(() => {
+    const pid = params.get('project_id');
+    if (pid) setSelectedProjectId(pid);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Key forces a full ReactFlow remount when:
   // 1. Data first loads (prevents fitView on empty canvas)
@@ -1816,6 +2091,16 @@ export default function ExecutionMap() {
 
   return (
     <div className="flex flex-col h-[calc(100vh-48px)] w-full min-w-0 min-h-0">
+      {fromWorkspace && (
+        <div className="shrink-0 px-4 py-2 border-b border-dos-border bg-dos-surface flex items-center">
+          <Link
+            to="/execution/kanban"
+            className="flex items-center gap-1.5 text-xs text-dos-muted hover:text-dos-text transition-colors"
+          >
+            <ArrowLeft size={12} /> Back to Workspace
+          </Link>
+        </div>
+      )}
       {!data && <MapLoading />}
       {data && (
         <div className="flex-1 flex flex-col min-h-0 w-full min-w-0">

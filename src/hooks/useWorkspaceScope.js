@@ -16,8 +16,8 @@ export function deptMatches(a, b) {
 }
 
 /**
- * Organization-wide view: CEO (role_type) or workspace Owner only.
- * Department view: workspace Administrator, HoD, PM, team lead, etc.
+ * Scope toggle: CEO — Personal + Organization only (no Department).
+ * All other leaders — Personal + Department only (no Organization).
  */
 export function useLeadershipCapabilities() {
   const { currentUserId } = useApp();
@@ -29,20 +29,20 @@ export function useLeadershipCapabilities() {
   const isPM = roleType === 'pm';
   const isTeamLead = roleType === 'team_lead';
 
-  const organizationScopeEligible =
-    isCEO || workspaceRole === WORKSPACE_ROLE.OWNER;
+  const organizationScopeEligible = isCEO;
 
   const canBroadenScope =
-    organizationScopeEligible ||
+    isCEO ||
+    workspaceRole === WORKSPACE_ROLE.OWNER ||
     workspaceRole === WORKSPACE_ROLE.WORKSPACE_ADMIN ||
     isPM ||
     isTeamLead ||
     workspaceRole === WORKSPACE_ROLE.HEAD_OF_DEPARTMENT;
 
-  const departmentScopeEligible = canBroadenScope && !organizationScopeEligible;
+  const departmentScopeEligible = canBroadenScope && !isCEO;
 
-  /** Second tab: 'organization' only for CEO / Owner; everyone else gets 'department' */
-  const broadScopeTarget = organizationScopeEligible ? 'organization' : 'department';
+  /** Second pill: Organization for CEO only; Department for every other broadening role */
+  const broadScopeTarget = isCEO ? 'organization' : 'department';
 
   return {
     currentUserId,

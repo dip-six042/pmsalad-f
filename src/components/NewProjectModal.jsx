@@ -52,7 +52,6 @@ export default function NewProjectModal({ members, onClose, onSuccess }) {
   // Form state
   const [name, setName] = useState('');
   const [goal, setGoal] = useState('');
-  const [ownerId, setOwnerId] = useState('');
   const [startDate, setStartDate] = useState('');
   const [targetDate, setTargetDate] = useState('');
   const [successMetrics, setSuccessMetrics] = useState([]);
@@ -69,11 +68,15 @@ export default function NewProjectModal({ members, onClose, onSuccess }) {
     setError('');
     try {
       const body = {
-        name, goal, owner_id: ownerId || null, start_date: startDate || null, target_date: targetDate || null,
+        name,
+        goal,
+        owner_id: currentUserId || null,
+        start_date: startDate || null,
+        target_date: targetDate || null,
         status: asDraft ? 'draft' : 'active',
         success_metrics: successMetrics,
         definition_of_done: definitionOfDone,
-        // Additional stakeholders selected in the form (owner + CEO auto-added on backend)
+        // You are the project owner; extra stakeholders here (CEO still merged on backend)
         stakeholders: stakeholders.map((s) => ({ member_id: s.member_id, role: s.role })).filter((s) => s.member_id),
         dependencies: dependencies.filter(Boolean),
         constraints: constraints.filter(Boolean),
@@ -133,20 +136,13 @@ export default function NewProjectModal({ members, onClose, onSuccess }) {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-[10px] text-dos-muted uppercase tracking-wider block mb-1.5">Owner</label>
-                  <select value={ownerId} onChange={(e) => setOwnerId(e.target.value)} className="input-field text-xs">
-                    <option value="">Unassigned</option>
-                    {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                  </select>
-                </div>
-                <div>
                   <label className="text-[10px] text-dos-muted uppercase tracking-wider block mb-1.5">Start Date</label>
                   <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="input-field text-xs" />
                 </div>
-              </div>
-              <div>
-                <label className="text-[10px] text-dos-muted uppercase tracking-wider block mb-1.5">Target Date</label>
-                <input type="date" value={targetDate} onChange={(e) => setTargetDate(e.target.value)} className="input-field text-xs" />
+                <div>
+                  <label className="text-[10px] text-dos-muted uppercase tracking-wider block mb-1.5">Target Date</label>
+                  <input type="date" value={targetDate} onChange={(e) => setTargetDate(e.target.value)} className="input-field text-xs" />
+                </div>
               </div>
             </>
           )}
@@ -162,7 +158,8 @@ export default function NewProjectModal({ members, onClose, onSuccess }) {
                 <textarea value={definitionOfDone} onChange={(e) => setDefinitionOfDone(e.target.value)} rows={2} className="input-field text-sm resize-none" placeholder="What does 'done' look like for this project?" />
               </div>
               <div>
-                <label className="text-[10px] text-dos-muted uppercase tracking-wider block mb-2">Stakeholders</label>
+                <label className="text-[10px] text-dos-muted uppercase tracking-wider block mb-1">Stakeholders</label>
+                <p className="text-[10px] text-dos-muted/90 mb-2 leading-relaxed">You are the project owner. Add teammates below; the org CEO is still merged automatically on the server.</p>
                 <div className="space-y-2">
                   {stakeholders.map((s, i) => (
                     <div key={i} className="flex gap-2">

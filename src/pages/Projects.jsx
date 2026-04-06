@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Map, Plus, AlertTriangle, CheckCircle, Clock, Layers, ChevronRight, BarChart2 } from 'lucide-react';
-import { useDummyData, API } from '../data/useDummyData';
+import { useWorkspaceData, API } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
 import { useApp } from '../context/AppContext';
 import { PageHeader } from '../components/SharedComponents';
@@ -39,7 +39,8 @@ function ProjectCard({ project, members }) {
   const cfg = STATUS_CONFIG[project.status] || STATUS_CONFIG.draft;
   const owner = members.find((m) => m.id === project.owner_id);
   const initials = owner ? owner.name.split(' ').map((p) => p[0]).join('').slice(0,2).toUpperCase() : '??';
-  const pct = project.node_count ? Math.round((project.resolved_count / project.node_count) * 100) : 0;
+  const tc = project.task_count ?? project.node_count;
+  const pct = tc ? Math.round((project.resolved_count / tc) * 100) : 0;
 
   return (
     <div className="card-hover group flex flex-col gap-3 transition-all">
@@ -59,7 +60,7 @@ function ProjectCard({ project, members }) {
       {/* Progress */}
       <div>
         <div className="flex items-center justify-between text-[10px] text-dos-muted mb-1">
-          <span>{project.resolved_count || 0} / {project.node_count || 0} nodes resolved</span>
+          <span>{project.resolved_count || 0} / {tc || 0} tasks resolved</span>
           <span className="font-mono font-bold text-dos-text">{pct}%</span>
         </div>
         <div className="h-1.5 bg-dos-surface2 rounded-full overflow-hidden">
@@ -74,7 +75,7 @@ function ProjectCard({ project, members }) {
       <div className="flex items-center gap-3 text-[10px] text-dos-muted">
         <span className="flex items-center gap-1">
           <Layers size={9} />
-          {project.node_count || 0} nodes
+          {tc || 0} tasks
         </span>
         {(project.blocked_count || 0) > 0 && (
           <span className="flex items-center gap-1 text-dos-danger">
@@ -135,7 +136,7 @@ function ProjectSkeleton() {
 }
 
 export default function Projects() {
-  const { data: appData } = useDummyData();
+  const { data: appData } = useWorkspaceData();
   const queryClient = useQueryClient();
   const { currentUserId } = useApp();
   const [viewScope, setViewScope] = useWorkspaceViewScope();
@@ -197,7 +198,7 @@ export default function Projects() {
   const stats = {
     total: displayProjects.length,
     active: displayProjects.filter((p) => p.status === 'active').length,
-    totalNodes: displayProjects.reduce((s, p) => s + (p.node_count || 0), 0),
+    totalTasks: displayProjects.reduce((s, p) => s + (p.task_count ?? p.node_count ?? 0), 0),
     totalBlocked: displayProjects.reduce((s, p) => s + (p.blocked_count || 0), 0),
   };
 
@@ -207,8 +208,8 @@ export default function Projects() {
         title="Projects"
         subtitle={
           canBroadenScope && viewScope === 'personal'
-            ? `${stats.active} active in your projects · ${stats.totalNodes} nodes`
-            : `${stats.active} active · ${stats.totalNodes} nodes tracked`
+            ? `${stats.active} active in your projects · ${stats.totalTasks} tasks`
+            : `${stats.active} active · ${stats.totalTasks} tasks tracked`
         }
       >
         <div className="flex flex-wrap items-center gap-2 justify-end">
@@ -235,7 +236,7 @@ export default function Projects() {
           {[
             { label: 'Total Projects', value: stats.total, color: 'text-dos-text' },
             { label: 'Active', value: stats.active, color: 'text-dos-accent' },
-            { label: 'Total Nodes', value: stats.totalNodes, color: 'text-dos-blue' },
+            { label: 'Total Tasks', value: stats.totalTasks, color: 'text-dos-blue' },
             { label: 'Blocked', value: stats.totalBlocked, color: 'text-dos-danger' },
           ].map(({ label, value, color }) => (
             <div key={label} className="card text-center">
@@ -286,7 +287,7 @@ export default function Projects() {
             <div className="text-sm font-medium text-dos-text mb-1">
               {deptFilter !== 'all' ? `No projects in ${deptFilter}` : 'No projects assigned'}
             </div>
-            <div className="text-xs text-dos-muted mb-4">Projects you own, are a stakeholder in, or have active nodes in will appear here</div>
+            <div className="text-xs text-dos-muted mb-4">Projects you own, are a stakeholder in, or have active tasks in will appear here</div>
             <button onClick={() => setShowNewModal(true)} className="btn-primary text-xs inline-flex items-center gap-1.5">
               <Plus size={12} /> New Project
             </button>

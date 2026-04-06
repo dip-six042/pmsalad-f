@@ -1,6 +1,6 @@
 import React from 'react';
 import { AlertTriangle, Clock, CheckCircle } from 'lucide-react';
-import { useDummyData } from '../data/useDummyData';
+import { useWorkspaceData } from '../data/useWorkspaceData';
 import { PageHeader } from '../components/SharedComponents';
 
 function TeamCard({ dept, members, nodes }) {
@@ -79,9 +79,9 @@ function TeamCard({ dept, members, nodes }) {
 }
 
 export default function Teams() {
-  const { data } = useDummyData();
+  const { data } = useWorkspaceData();
   const members = data?.team_members || [];
-  const nodes = data?.nodes || [];
+  const nodes = data?.tasks || [];
 
   const deptMap = {};
   members.forEach((m) => {

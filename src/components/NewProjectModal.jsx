@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { X, Plus, Trash2, ChevronRight, ChevronLeft, Save } from 'lucide-react';
-import { API } from '../data/useDummyData';
+import { API } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
 import LogoActionOverlay from './LogoActionOverlay';
 import { useApp } from '../context/AppContext';

@@ -81,6 +81,46 @@ export function clearBrandingLocal() {
   }
 }
 
+/** Read `workspaceBrand` from persisted auth user (splash before bootstrap, full page refresh). */
+export function getWorkspaceBrandFromAuthUser() {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem('dos_user');
+    if (!raw) return null;
+    const u = JSON.parse(raw);
+    const b = u?.workspaceBrand;
+    if (!b || typeof b !== 'object') return null;
+    const name = typeof b.name === 'string' && b.name.trim() ? b.name.trim() : null;
+    const logo_url = b.logo_url != null && b.logo_url !== '' ? String(b.logo_url) : null;
+    const primary_color =
+      typeof b.primary_color === 'string' && b.primary_color.trim()
+        ? b.primary_color.trim().toUpperCase()
+        : null;
+    if (!name && !logo_url && !primary_color) return null;
+    return { name, logo_url, primary_color };
+  } catch {
+    return null;
+  }
+}
+
+/** After login / refresh — align loader keys with server workspace branding. */
+export function persistBrandingFromAuthUser(user) {
+  const b = user?.workspaceBrand;
+  if (!b || typeof b !== 'object') return;
+  const name = typeof b.name === 'string' && b.name.trim() ? b.name.trim() : null;
+  const logo =
+    b.logo_url != null && b.logo_url !== '' ? String(b.logo_url) : null;
+  const accent =
+    typeof b.primary_color === 'string' && b.primary_color.trim()
+      ? b.primary_color.trim().toUpperCase()
+      : null;
+  persistBrandingLocal({
+    logoDataUrl: logo,
+    displayName: name,
+    ...(accent ? { accentColor: accent } : {}),
+  });
+}
+
 /** Apply runtime CSS accent from org/local branding. */
 export function applyWorkspaceAccent(org) {
   if (typeof document === 'undefined') return;

@@ -23,7 +23,7 @@ import {
   Plus, Lock, ArrowRight, ThumbsUp, ThumbsDown, HelpCircle, GitBranch,
   Filter, Calendar, Video, Users, ChevronDown, BarChart2, Network,
 } from 'lucide-react';
-import { useDummyData, useHealthCheck } from '../data/useDummyData';
+import { useWorkspaceData, useHealthCheck } from '../data/useWorkspaceData';
 import { useApp } from '../context/AppContext';
 import { PageHeader } from '../components/SharedComponents';
 import ClockWidget from '../components/ClockWidget';
@@ -212,7 +212,7 @@ function TaskCard({ node, members, onOpen, onStatusChange, allNodes, okrLink, ge
   function handleTitleClick() {
     const projectId = getNodeProjectId ? getNodeProjectId(node) : null;
     if (projectId) {
-      navigate(`/execution/kanban?project_id=${projectId}&node=${node.id}`);
+      navigate(`/execution/kanban?project_id=${projectId}&task=${node.id}`);
     } else {
       onOpen(node.id);
     }
@@ -303,8 +303,8 @@ function TaskCard({ node, members, onOpen, onStatusChange, allNodes, okrLink, ge
             onClick={() => {
               const projectId = getNodeProjectId(node);
               const path = projectId
-                ? `/execution/map?project_id=${projectId}&node=${node.id}`
-                : `/execution/map?node=${node.id}`;
+                ? `/execution/map?project_id=${projectId}&task=${node.id}`
+                : `/execution/map?task=${node.id}`;
               navigate(path);
             }}
             title="View in graph"
@@ -589,11 +589,11 @@ function AddTaskForm({ onSave, onCancel, projects, currentUserId }) {
     };
     try {
       // Persist to backend so it appears in workspace and maps
-      const res = await fetchAuthJSON(`${API}/nodes`, {
+      const res = await fetchAuthJSON(`${API}/tasks`, {
         method: 'POST',
         body: JSON.stringify(taskData),
       });
-      onSave(res.node || { id: `personal_${Date.now()}`, ...taskData });
+      onSave(res.task || res.node || { id: `personal_${Date.now()}`, ...taskData });
     } catch {
       // Fallback to local-only if backend unavailable
       onSave({ id: `personal_${Date.now()}`, ...taskData });
@@ -665,7 +665,7 @@ function SectionHeader({ label, count, color = 'text-dos-muted' }) {
 
 // ── MAIN PAGE ─────────────────────────────────────────────────────────────────
 export default function MyTasks() {
-  const { data, refetch } = useDummyData();
+  const { data, refetch } = useWorkspaceData();
   const queryClient = useQueryClient();
   const { workspaceRole } = useWorkspacePersona();
   const canApprove =
@@ -719,13 +719,13 @@ export default function MyTasks() {
   // A node is visible if it has no project association OR it belongs to a visible project.
   const visibleProjectIds = useMemo(() => new Set(projects.map(p => p.id)), [projects]);
   const nodes = useMemo(() => {
-    const all = data?.nodes || [];
+    const all = data?.tasks || [];
     return all.filter(n => {
       const pid = getNodeProjectId(n);
       return !pid || visibleProjectIds.has(pid);
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data?.nodes, visibleProjectIds]);
+  }, [data?.tasks, visibleProjectIds]);
 
   // Handle URL param: ?taskId=xxx
   useEffect(() => {
@@ -827,7 +827,7 @@ export default function MyTasks() {
       return;
     }
 
-    const serverNode = (data?.nodes || []).find((n) => n.id === nodeId);
+    const serverNode = (data?.tasks || []).find((n) => n.id === nodeId);
     if (!serverNode) return;
 
     const effectiveStatus =
@@ -836,7 +836,7 @@ export default function MyTasks() {
     if (newStatus === 'blocked') body.blocking_reason = blockingReason || '';
 
     try {
-      await fetchAuthJSON(`${API}/nodes/${nodeId}`, {
+      await fetchAuthJSON(`${API}/tasks/${nodeId}`, {
         method: 'PATCH',
         body: JSON.stringify(body),
       });

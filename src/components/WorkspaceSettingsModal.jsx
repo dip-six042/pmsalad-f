@@ -1,15 +1,15 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { X, Check, Upload, Save } from 'lucide-react';
-import { API } from '../data/useDummyData';
+import { API } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
-import { useDummyData } from '../data/useDummyData';
+import { useWorkspaceData } from '../data/useWorkspaceData';
 import { useApp } from '../context/AppContext';
 
 const AVATAR_EMOJIS = ['⚙️','🚀','📊','💡','🎯','🔧','📱','🌐','🔐','📋','⚡','🧠','💼','📣','🔬','🏗️'];
 const AVATAR_COLORS = ['#6C5CE7','#3B82F6','#22C55E','#F59E0B','#EF4444','#EC4899','#64748B'];
 
 export default function WorkspaceSettingsModal({ projectId, project, workspaceMeta, workflowColumns, onClose, onSaved }) {
-  const { data: bootstrap } = useDummyData();
+  const { data: bootstrap } = useWorkspaceData();
   const { currentUserId } = useApp();
   const avatarInputRef = useRef(null);
   const [saving, setSaving] = useState(false);

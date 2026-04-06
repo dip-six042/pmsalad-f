@@ -1,19 +1,30 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  Building2, Mail, UserPlus, RefreshCw, Trash2, Save, Users,
+  Building2,
+  UserPlus,
+  RefreshCw,
+  Trash2,
+  Save,
+  Users,
+  Upload,
+  KeyRound,
+  Copy,
+  Check,
+  X,
 } from 'lucide-react';
 import {
   fetchOrgOverview,
   putOrgDepartments,
   patchOrgMember,
-  postOrgInvite,
-  deleteOrgInvite,
+  postOrgMember,
+  postOrgMembersBatch,
+  deleteOrgMember,
 } from '../../lib/orgAdminApi';
-import { useDummyData } from '../../data/useDummyData';
+import { useWorkspaceData } from '../../data/useWorkspaceData';
 import { getEffectiveTenantSlug, getAccessToken } from '../../lib/apiClient';
+import DestructiveConfirmDialog from '../DestructiveConfirmDialog';
 
-// Matches TEAM_MEMBERS.rbac_tier in pmsalad-b/data/dummy.js (owner | admin | manager | lead | contributor | viewer)
 const ROLE_OPTIONS = [
   { value: 'owner', label: 'Owner' },
   { value: 'admin', label: 'Admin' },
@@ -105,7 +116,7 @@ export default function SettingsOrganization() {
   const queryClient = useQueryClient();
   const slug = getEffectiveTenantSlug();
   const token = getAccessToken();
-  const { data: bootstrapData } = useDummyData();
+  const { data: bootstrapData } = useWorkspaceData();
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['org-overview', slug, token?.slice(-8)],
@@ -124,6 +135,16 @@ export default function SettingsOrganization() {
     queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
   };
 
+  const copyText = useCallback(async (text, ackKey) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopyAckKey(ackKey);
+      window.setTimeout(() => setCopyAckKey((k) => (k === ackKey ? null : k)), 2000);
+    } catch {
+      setAddMsg('Could not copy — select the password and copy manually.');
+    }
+  }, []);
+
   const saveDepts = useMutation({
     mutationFn: () => {
       const names = deptText.split('\n').map((s) => s.trim()).filter(Boolean);
@@ -136,14 +157,16 @@ export default function SettingsOrganization() {
     },
   });
 
-  const [invite, setInvite] = useState({
+  const [addForm, setAddForm] = useState({
     email: '',
     fullName: '',
     department: '',
     rbac_tier: 'contributor',
-    sendEmail: true,
+    job_title: '',
   });
-  const [inviteMsg, setInviteMsg] = useState('');
+  const [addMsg, setAddMsg] = useState('');
+  const [passwordBanner, setPasswordBanner] = useState(null);
+  const [copyAckKey, setCopyAckKey] = useState(null);
   const [bulkRows, setBulkRows] = useState([]);
   const [bulkMsg, setBulkMsg] = useState('');
   const [search, setSearch] = useState('');
@@ -164,6 +187,7 @@ export default function SettingsOrganization() {
       department: m.department || '',
       rbac_tier: m.rbac_tier || 'contributor',
       job_title: m.job_title || '',
+      role_type: m.role_type || null,
       userId: m.id,
     }));
     return { departments, members, pendingInvites: [] };
@@ -178,64 +202,58 @@ export default function SettingsOrganization() {
     }
   }, [overviewData?.departments, deptDirty]);
 
-  const sendInvite = useMutation({
+  const addMember = useMutation({
     mutationFn: () =>
-      postOrgInvite({
-        email: invite.email.trim(),
-        fullName: invite.fullName.trim(),
-        department: invite.department,
-        rbac_tier: invite.rbac_tier,
-        headOfDepartment: invite.rbac_tier === 'lead',
-        sendEmail: invite.sendEmail,
+      postOrgMember({
+        email: addForm.email.trim(),
+        fullName: addForm.fullName.trim(),
+        department: addForm.department.trim(),
+        rbac_tier: addForm.rbac_tier,
+        job_title: addForm.job_title.trim() || undefined,
       }),
+    onSuccess: (res) => {
+      const d = res?.data ?? {};
+      const tp = typeof d.temporaryPassword === 'string' ? d.temporaryPassword : '';
+      const email = typeof d.member?.email === 'string' ? d.member.email : '';
+      if (tp && email) {
+        setPasswordBanner({ kind: 'single', email, password: tp });
+        setAddMsg('Member added. Copy the temporary password below — it will not be shown again.');
+      } else {
+        setPasswordBanner(null);
+        setAddMsg('Member added.');
+      }
+      setAddForm((s) => ({ ...s, email: '', fullName: '', job_title: '' }));
+      invalidateAll();
+      refetch();
+    },
+    onError: (e) => {
+      setAddMsg(e instanceof Error ? e.message : 'Could not add member');
+    },
+  });
+
+  const bulkAdd = useMutation({
+    mutationFn: () => postOrgMembersBatch(bulkRows),
     onSuccess: (json) => {
-      setInviteMsg(
-        json?.data?.inviteLink
-          ? `Invite created (email off). Link: ${json.data.inviteLink}`
-          : 'Invitation sent.'
+      const d = json?.data || json || {};
+      const { success = 0, failed = 0, errors = [], issuedPasswords = [] } = d;
+      const errHint = errors.length ? ` ${errors[0]?.message || ''}` : '';
+      const rows = Array.isArray(issuedPasswords)
+        ? issuedPasswords.filter((x) => x?.email && x?.temporaryPassword)
+        : [];
+      if (rows.length) {
+        setPasswordBanner({ kind: 'batch', rows });
+      }
+      setBulkMsg(
+        `Added ${success} member(s).${failed ? ` ${failed} failed.${errHint}` : ''}${
+          rows.length ? ' Copy temporary passwords from the highlighted box below.' : ''
+        }`,
       );
-      setInvite((s) => ({ ...s, email: '', fullName: '' }));
+      if (success) setBulkRows([]);
       invalidateAll();
       refetch();
     },
     onError: (e) => {
-      setInviteMsg(e instanceof Error ? e.message : 'Invite failed');
-    },
-  });
-
-  const revoke = useMutation({
-    mutationFn: (email) => deleteOrgInvite(email),
-    onSuccess: () => {
-      invalidateAll();
-      refetch();
-    },
-  });
-
-  const bulkInvite = useMutation({
-    mutationFn: async () => {
-      const results = await Promise.allSettled(
-        bulkRows.map((r) =>
-          postOrgInvite({
-            email: r.email.trim(),
-            fullName: r.fullName.trim(),
-            department: r.department,
-            rbac_tier: r.rbac_tier,
-            headOfDepartment: r.rbac_tier === 'lead',
-            sendEmail: true,
-          })
-        )
-      );
-      const success = results.filter((r) => r.status === 'fulfilled').length;
-      const failed = results.length - success;
-      return { success, failed };
-    },
-    onSuccess: ({ success, failed }) => {
-      setBulkMsg(`Batch upload complete: ${success} sent, ${failed} failed.`);
-      invalidateAll();
-      refetch();
-    },
-    onError: (e) => {
-      setBulkMsg(e instanceof Error ? e.message : 'Batch upload failed');
+      setBulkMsg(e instanceof Error ? e.message : 'Batch add failed');
     },
   });
 
@@ -268,7 +286,7 @@ export default function SettingsOrganization() {
       <div className="card border-dos-border bg-dos-surface2/40 p-4 text-sm text-dos-muted flex items-center gap-3">
         <RefreshCw size={14} className="shrink-0" />
         <span>Could not load organization data. Check your connection and try again.</span>
-        <button onClick={() => refetch()} className="ml-auto text-xs text-dos-accent hover:underline shrink-0">Retry</button>
+        <button type="button" onClick={() => refetch()} className="ml-auto text-xs text-dos-accent hover:underline shrink-0">Retry</button>
       </div>
     );
   }
@@ -280,7 +298,95 @@ export default function SettingsOrganization() {
           Organization admin API is unavailable on this backend. Showing team data from bootstrap in read-only mode.
         </div>
       )}
-      {/* Departments */}
+
+      {passwordBanner && orgAdminAvailable && (
+        <div
+          className="card border-2 border-amber-500/45 bg-amber-500/[0.07] ring-1 ring-amber-500/15"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="flex items-start justify-between gap-3 mb-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-dos-text">
+              <KeyRound size={16} className="text-amber-600 shrink-0" aria-hidden />
+              Temporary sign-in password{passwordBanner.kind === 'batch' ? 's' : ''}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setPasswordBanner(null);
+                setCopyAckKey(null);
+              }}
+              className="p-1 rounded-lg text-dos-muted hover:text-dos-text hover:bg-dos-surface2/80"
+              aria-label="Dismiss password notice"
+            >
+              <X size={16} />
+            </button>
+          </div>
+          <p className="text-[11px] text-dos-muted mb-3 leading-relaxed">
+            Give this to the new member securely. They must change it on first login. It is not stored in plain text and cannot be shown again.
+          </p>
+          {passwordBanner.kind === 'single' ? (
+            <div className="space-y-2">
+              <div className="text-xs font-medium text-dos-text break-all">{passwordBanner.email}</div>
+              <div className="flex flex-col sm:flex-row items-stretch gap-2">
+                <code className="flex-1 min-w-0 rounded-lg border border-dos-border bg-dos-surface px-3 py-2.5 text-sm font-mono text-dos-text break-all">
+                  {passwordBanner.password}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => copyText(passwordBanner.password, 'single')}
+                  className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-dos-accent text-white text-xs font-semibold hover:bg-dos-accent/90"
+                >
+                  {copyAckKey === 'single' ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
+                  {copyAckKey === 'single' ? 'Copied' : 'Copy password'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3 max-h-64 overflow-y-auto pr-1">
+              {passwordBanner.rows.map((row, i) => {
+                const ack = `b-${i}`;
+                return (
+                  <div
+                    key={`${row.email}-${i}`}
+                    className="flex flex-col gap-2 border-b border-dos-border/50 pb-3 last:border-0 last:pb-0"
+                  >
+                    <div className="text-xs font-medium text-dos-text truncate" title={row.email}>
+                      {row.email}
+                    </div>
+                    <div className="flex flex-col sm:flex-row items-stretch gap-2">
+                      <code className="flex-1 min-w-0 rounded-lg border border-dos-border bg-dos-surface px-2.5 py-2 text-xs font-mono text-dos-text break-all">
+                        {row.temporaryPassword}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => copyText(row.temporaryPassword, ack)}
+                        className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-dos-border text-xs font-semibold text-dos-text hover:bg-dos-surface2"
+                      >
+                        {copyAckKey === ack ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+                        {copyAckKey === ack ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() =>
+                  copyText(
+                    passwordBanner.rows.map((r) => `${r.email}\t${r.temporaryPassword}`).join('\n'),
+                    'batch-all',
+                  )
+                }
+                className="text-xs font-semibold text-dos-accent hover:underline"
+              >
+                {copyAckKey === 'batch-all' ? 'Copied all (TSV)' : 'Copy all (email + tab + password per line)'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="card">
         <div className="flex items-center gap-2 mb-3 pb-3 border-b border-dos-border">
           <Building2 size={16} className="text-dos-accent" />
@@ -310,19 +416,21 @@ export default function SettingsOrganization() {
         </button>
       </div>
 
-      {/* Invite */}
       <div className="card">
         <div className="flex items-center gap-2 mb-3 pb-3 border-b border-dos-border">
           <UserPlus size={16} className="text-dos-accent" />
-          <h3 className="text-sm font-semibold text-dos-text">Add family member</h3>
+          <h3 className="text-sm font-semibold text-dos-text">Add member</h3>
         </div>
+        <p className="text-xs text-dos-muted mb-3">
+          Creates an account in this workspace immediately (no email invite). A random temporary password is shown once after you save — the member must set a new password on first login.
+        </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="text-[10px] font-medium text-dos-muted uppercase tracking-wider">Work email</label>
             <input
               type="email"
-              value={invite.email}
-              onChange={(e) => setInvite((s) => ({ ...s, email: e.target.value }))}
+              value={addForm.email}
+              onChange={(e) => setAddForm((s) => ({ ...s, email: e.target.value }))}
               className="input-field mt-1 bg-white/80"
               placeholder="colleague@company.com"
             />
@@ -330,8 +438,8 @@ export default function SettingsOrganization() {
           <div>
             <label className="text-[10px] font-medium text-dos-muted uppercase tracking-wider">Full name</label>
             <input
-              value={invite.fullName}
-              onChange={(e) => setInvite((s) => ({ ...s, fullName: e.target.value }))}
+              value={addForm.fullName}
+              onChange={(e) => setAddForm((s) => ({ ...s, fullName: e.target.value }))}
               className="input-field mt-1 bg-white/80"
               placeholder="Jane Doe"
             />
@@ -339,23 +447,23 @@ export default function SettingsOrganization() {
           <div>
             <label className="text-[10px] font-medium text-dos-muted uppercase tracking-wider">Department</label>
             <input
-              list="settings-invite-dept"
-              value={invite.department}
-              onChange={(e) => setInvite((s) => ({ ...s, department: e.target.value }))}
+              list="settings-add-dept"
+              value={addForm.department}
+              onChange={(e) => setAddForm((s) => ({ ...s, department: e.target.value }))}
               className="input-field mt-1 bg-white/80"
               placeholder="Pick or type a department"
             />
-            <datalist id="settings-invite-dept">
+            <datalist id="settings-add-dept">
               {deptNames.map((n) => (
                 <option key={n} value={n} />
               ))}
             </datalist>
           </div>
           <div>
-            <label className="text-[10px] font-medium text-dos-muted uppercase tracking-wider">Role</label>
+            <label className="text-[10px] font-medium text-dos-muted uppercase tracking-wider">Access role</label>
             <select
-              value={invite.rbac_tier}
-              onChange={(e) => setInvite((s) => ({ ...s, rbac_tier: e.target.value }))}
+              value={addForm.rbac_tier}
+              onChange={(e) => setAddForm((s) => ({ ...s, rbac_tier: e.target.value }))}
               className="input-field mt-1 bg-white/80"
             >
               {ROLE_OPTIONS.map((r) => (
@@ -363,40 +471,47 @@ export default function SettingsOrganization() {
               ))}
             </select>
           </div>
+          <div className="sm:col-span-2">
+            <label className="text-[10px] font-medium text-dos-muted uppercase tracking-wider">Job title (optional)</label>
+            <input
+              value={addForm.job_title}
+              onChange={(e) => setAddForm((s) => ({ ...s, job_title: e.target.value }))}
+              className="input-field mt-1 bg-white/80"
+              placeholder="e.g. Senior Analyst"
+            />
+          </div>
         </div>
-        <label className="flex items-center gap-2 mt-3 text-xs text-dos-text cursor-pointer">
-          <input
-            type="checkbox"
-            checked={invite.sendEmail}
-            onChange={(e) => setInvite((s) => ({ ...s, sendEmail: e.target.checked }))}
-          />
-          Send invitation email (if Resend is configured; otherwise check server logs for the link)
-        </label>
-        {inviteMsg && (
-          <p className="text-xs mt-2 text-dos-muted break-all">{inviteMsg}</p>
+        {addMsg && (
+          <p className="text-xs mt-2 text-dos-muted break-words whitespace-pre-wrap">{addMsg}</p>
         )}
         <button
           type="button"
-          disabled={sendInvite.isPending || !invite.email.trim() || !orgAdminAvailable}
+          disabled={
+            addMember.isPending
+            || !addForm.email.trim()
+            || !addForm.fullName.trim()
+            || !addForm.department.trim()
+            || !orgAdminAvailable
+          }
           onClick={() => {
-            setInviteMsg('');
-            sendInvite.mutate();
+            setAddMsg('');
+            addMember.mutate();
           }}
           className="btn-primary mt-3 inline-flex items-center gap-2"
         >
-          <Mail size={14} />
-          {sendInvite.isPending ? 'Sending…' : 'Send invite'}
+          <UserPlus size={14} />
+          {addMember.isPending ? 'Adding…' : 'Add member'}
         </button>
       </div>
 
       <div className="card">
         <div className="flex items-center gap-2 mb-3 pb-3 border-b border-dos-border">
-          <Mail size={16} className="text-dos-accent" />
-          <h3 className="text-sm font-semibold text-dos-text">Batch upload family members via CSV</h3>
+          <Upload size={16} className="text-dos-accent" />
+          <h3 className="text-sm font-semibold text-dos-text">Add members from CSV</h3>
         </div>
         <p className="text-xs text-dos-muted mb-3">
-          Upload a CSV with headers: <span className="font-mono">email,name,department,role</span>.
-          Role values: <span className="font-mono">owner, admin, manager, lead, contributor, viewer</span> (or aliases like employee → contributor).
+          CSV headers: <span className="font-mono">email,name,department,role</span>.
+          Roles: <span className="font-mono">owner, admin, manager, lead, contributor, viewer</span> (aliases like employee → contributor).
         </p>
         <input
           type="file"
@@ -431,64 +546,18 @@ export default function SettingsOrganization() {
             )}
           </div>
         )}
-        {bulkMsg && <p className="text-xs mt-2 text-dos-muted break-all">{bulkMsg}</p>}
+        {bulkMsg && <p className="text-xs mt-2 text-dos-muted break-words whitespace-pre-wrap">{bulkMsg}</p>}
         <button
           type="button"
-          disabled={bulkInvite.isPending || !bulkRows.length || !orgAdminAvailable}
-          onClick={() => bulkInvite.mutate()}
+          disabled={bulkAdd.isPending || !bulkRows.length || !orgAdminAvailable}
+          onClick={() => bulkAdd.mutate()}
           className="btn-primary mt-3 inline-flex items-center gap-2"
         >
-          <Mail size={14} />
-          {bulkInvite.isPending ? 'Uploading…' : 'Send batch invites'}
+          <Upload size={14} />
+          {bulkAdd.isPending ? 'Adding…' : 'Add members from CSV'}
         </button>
       </div>
 
-      {/* Pending invites */}
-      {(overviewData?.pendingInvites?.length > 0) && (
-        <div className="card">
-          <div className="flex items-center gap-2 mb-3 pb-3 border-b border-dos-border">
-            <Mail size={16} className="text-dos-accent" />
-            <h3 className="text-sm font-semibold text-dos-text">Pending invitations</h3>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="text-left text-dos-muted border-b border-dos-border">
-                  <th className="py-2 pr-2">Email</th>
-                  <th className="py-2 pr-2">Name</th>
-                  <th className="py-2 pr-2">Dept</th>
-                  <th className="py-2 pr-2">Role</th>
-                  <th className="py-2 w-20" />
-                </tr>
-              </thead>
-              <tbody>
-                {overviewData.pendingInvites.map((p) => (
-                  <tr key={p.email} className="border-b border-dos-border/60">
-                    <td className="py-2 pr-2 font-mono">{p.email}</td>
-                    <td className="py-2 pr-2">{p.fullName || '—'}</td>
-                    <td className="py-2 pr-2">{p.department || '—'}</td>
-                    <td className="py-2 pr-2">{tierLabel(p.rbac_tier)}</td>
-                    <td className="py-2">
-                      <button
-                        type="button"
-                        title="Remove invite"
-                        disabled={revoke.isPending}
-                        onClick={() => revoke.mutate(p.email)}
-                        className="px-2 py-1 text-[10px] rounded-md text-dos-muted hover:text-red-600 hover:bg-red-50 inline-flex items-center gap-1"
-                      >
-                        <Trash2 size={12} />
-                        Remove invite
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* Team members */}
       <div className="card">
         <div className="flex items-center justify-between mb-3 pb-3 border-b border-dos-border">
           <div className="flex items-center gap-2">
@@ -549,13 +618,14 @@ export default function SettingsOrganization() {
                 onClick={() => setExpandedMemberIds(Object.fromEntries(filteredMembers.map((m) => [m.id, true])))}
                 className="text-[10px] text-dos-accent hover:underline"
               >
-
+                Expand all
               </button>
               <button
                 type="button"
                 onClick={() => setExpandedMemberIds({})}
                 className="text-[10px] text-dos-muted hover:underline"
               >
+                Collapse all
               </button>
             </div>
             <MemberRows
@@ -573,7 +643,15 @@ export default function SettingsOrganization() {
   );
 }
 
-function MemberRows({ members, departments, onSaved, expandedMemberIds, setExpandedMemberIds, readOnly }) {
+function MemberRows({
+  members, departments, onSaved, expandedMemberIds, setExpandedMemberIds, readOnly,
+}) {
+  const queryClient = useQueryClient();
+  const afterSave = () => {
+    onSaved();
+    queryClient.invalidateQueries({ queryKey: ['org-overview'] });
+  };
+
   return (
     <div className="space-y-4">
       {members.map((m) => (
@@ -581,7 +659,7 @@ function MemberRows({ members, departments, onSaved, expandedMemberIds, setExpan
           key={m.id}
           member={m}
           departments={departments}
-          onSaved={onSaved}
+          onSaved={afterSave}
           readOnly={readOnly}
           expanded={!!expandedMemberIds[m.id]}
           setExpanded={(next) => setExpandedMemberIds((prev) => ({ ...prev, [m.id]: next }))}
@@ -595,12 +673,15 @@ function MemberRows({ members, departments, onSaved, expandedMemberIds, setExpan
 }
 
 function MemberRow({ member, departments, onSaved, expanded, setExpanded, readOnly }) {
+  const queryClient = useQueryClient();
   const [department, setDepartment] = useState(member.department || '');
   const [rbac_tier, setRbacTier] = useState(() => normalizeRbacTierFromCsv(member.rbac_tier));
   const [job_title, setJobTitle] = useState(member.job_title || '');
   const [name, setName] = useState(member.name || '');
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const [removing, setRemoving] = useState(false);
 
   React.useEffect(() => {
     setDepartment(member.department || '');
@@ -610,6 +691,7 @@ function MemberRow({ member, departments, onSaved, expanded, setExpanded, readOn
   }, [member]);
 
   const tierLocked = isOwnerOrAdminTier(member.rbac_tier);
+  const isCeo = member.role_type === 'ceo';
   const dirty =
     department !== (member.department || '')
     || (!tierLocked && rbac_tier !== normalizeRbacTierFromCsv(member.rbac_tier))
@@ -624,6 +706,7 @@ function MemberRow({ member, departments, onSaved, expanded, setExpanded, readOn
       if (!tierLocked) body.rbac_tier = rbac_tier;
       await patchOrgMember(member.id, body);
       onSaved();
+      queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Save failed');
     } finally {
@@ -631,14 +714,39 @@ function MemberRow({ member, departments, onSaved, expanded, setExpanded, readOn
     }
   }
 
+  async function confirmRemove() {
+    setRemoving(true);
+    setErr('');
+    try {
+      await deleteOrgMember(member.id);
+      setRemoveOpen(false);
+      onSaved();
+      queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Remove failed');
+    } finally {
+      setRemoving(false);
+    }
+  }
+
   const status = member.userId ? (
     <span className="text-[10px] font-semibold text-dos-success">Active</span>
   ) : (
-    <span className="text-[10px] font-semibold text-amber-700">Invited</span>
+    <span className="text-[10px] font-semibold text-amber-700">Pending</span>
   );
 
   return (
     <div className="rounded-xl border border-dos-border p-4 bg-dos-surface2/30 space-y-3">
+      <DestructiveConfirmDialog
+        open={removeOpen}
+        title="Remove member?"
+        description="They will lose access to this workspace. This cannot be undone."
+        highlight={member.email}
+        confirmLabel="Remove member"
+        loading={removing}
+        onConfirm={confirmRemove}
+        onCancel={() => !removing && setRemoveOpen(false)}
+      />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="font-mono text-[10px] text-dos-muted">{member.email}</div>
         <div className="flex items-center gap-2">
@@ -670,7 +778,7 @@ function MemberRow({ member, departments, onSaved, expanded, setExpanded, readOn
             </div>
             <div>
               <label className="text-[9px] text-dos-muted uppercase">Role</label>
-              {isOwnerOrAdminTier(member.rbac_tier) ? (
+              {tierLocked ? (
                 <div className="input-field mt-0.5 text-xs bg-dos-surface2 text-dos-muted py-2">
                   {tierLabel(member.rbac_tier)} (workspace owner/admin — not editable here)
                 </div>
@@ -684,14 +792,26 @@ function MemberRow({ member, departments, onSaved, expanded, setExpanded, readOn
             </div>
           </div>
           {err && <p className="text-[10px] text-red-600">{err}</p>}
-          <button
-            type="button"
-            disabled={!dirty || saving || readOnly}
-            onClick={save}
-            className="text-xs font-medium px-3 py-1.5 rounded-lg bg-dos-accent text-white disabled:opacity-40"
-          >
-            {saving ? 'Saving…' : 'Save changes'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={!dirty || saving || readOnly}
+              onClick={save}
+              className="text-xs font-medium px-3 py-1.5 rounded-lg bg-dos-accent text-white disabled:opacity-40"
+            >
+              {saving ? 'Saving…' : 'Save changes'}
+            </button>
+            {!readOnly && !isCeo && (
+              <button
+                type="button"
+                onClick={() => setRemoveOpen(true)}
+                className="text-xs font-medium px-3 py-1.5 rounded-lg border border-dos-danger/40 text-dos-danger hover:bg-dos-danger/10 inline-flex items-center gap-1"
+              >
+                <Trash2 size={12} />
+                Remove
+              </button>
+            )}
+          </div>
         </>
       )}
       {!expanded && (

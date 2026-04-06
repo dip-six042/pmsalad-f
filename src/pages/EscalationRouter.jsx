@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
-import { useDummyData, apiPost } from '../data/useDummyData';
+import { useWorkspaceData, apiPost } from '../data/useWorkspaceData';
 import { usePageState } from '../data/usePageState';
 import { useApp } from '../context/AppContext';
 import { PageHeader, AILabel, NodeChip } from '../components/SharedComponents';
@@ -35,11 +35,11 @@ function ActivityIndicator({ status, daysSince }) {
 export default function EscalationRouter() {
   const location = useLocation();
   const routerPrefillConsumed = useRef(null);
-  const { data } = useDummyData();
+  const { data } = useWorkspaceData();
   const { currentUserId } = useApp();
   const [viewScope, setViewScope] = useWorkspaceViewScope();
   const { canBroadenScope, broadScopeTarget } = useLeadershipCapabilities();
-  const [selectedNode, setSelectedNode] = usePageState('escalation_node', '');
+  const [selectedTask, setSelectedTask] = usePageState('escalation_task', '');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = usePageState('escalation_result', null);
   const [error, setError] = useState(null);
@@ -55,40 +55,48 @@ export default function EscalationRouter() {
     }
   }, [result]);
 
-  // Handoff from map/drawer: React Router state (NodeDrawer) or localStorage (ExecutionMap).
+  // Handoff from map/drawer: router state or localStorage (dos:escalation_task; legacy dos:escalation_node).
   useEffect(() => {
-    const nid = location.state?.prefill?.node_id;
-    if (nid) {
-      const key = `${location.key || ''}:${nid}`;
+    const tid = location.state?.prefill?.task_id || location.state?.prefill?.node_id;
+    if (tid) {
+      const key = `${location.key || ''}:${tid}`;
       if (routerPrefillConsumed.current !== key) {
         routerPrefillConsumed.current = key;
-        setSelectedNode(String(nid));
+        setSelectedTask(String(tid));
         setAutoComputePending(true);
       }
     }
-  }, [location.state, location.key, setSelectedNode]);
+  }, [location.state, location.key, setSelectedTask]);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem('dos:escalation_node');
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      if (parsed) {
-        setSelectedNode(String(parsed));
-        setAutoComputePending(true);
+    const keys = ['dos:escalation_task', 'dos:escalation_node'];
+    for (const k of keys) {
+      try {
+        const raw = localStorage.getItem(k);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        if (parsed) {
+          setSelectedTask(String(parsed));
+          setAutoComputePending(true);
+        }
+        localStorage.removeItem(k);
+        break;
+      } catch {
+        try {
+          localStorage.removeItem(k);
+        } catch {
+          /* ignore */
+        }
       }
-      localStorage.removeItem('dos:escalation_node');
-    } catch {
-      localStorage.removeItem('dos:escalation_node');
     }
-  }, [setSelectedNode]);
+  }, [setSelectedTask]);
 
   const blockedOrOverdueAll = useMemo(() => {
     const t = new Date();
-    return (data?.nodes || []).filter(
+    return (data?.tasks || []).filter(
       (n) => n.status === 'blocked' || (n.status !== 'resolved' && n.due_date && new Date(n.due_date) < t)
     );
-  }, [data?.nodes]);
+  }, [data?.tasks]);
 
   const members = data?.team_members || [];
 
@@ -108,13 +116,13 @@ export default function EscalationRouter() {
   }, [blockedOrOverdueAll, canBroadenScope, viewScope, currentUserId, members]);
 
   async function computeEscalation() {
-    if (!selectedNode) return;
+    if (!selectedTask) return;
     setLoading(true);
     setError(null);
     setResult(null);
 
     try {
-      const res = await apiPost('/escalation/compute', { node_id: selectedNode });
+      const res = await apiPost('/escalation/compute', { task_id: selectedTask });
       setResult(res);
     } catch (err) {
       setError(err.message);
@@ -124,10 +132,10 @@ export default function EscalationRouter() {
   }
 
   useEffect(() => {
-    if (!autoComputePending || !selectedNode || loading) return;
+    if (!autoComputePending || !selectedTask || loading) return;
     setAutoComputePending(false);
     computeEscalation();
-  }, [autoComputePending, selectedNode, loading]);
+  }, [autoComputePending, selectedTask, loading]);
 
   function openEmailClient() {
     const to = result?.primary_target?.email || '';
@@ -142,17 +150,19 @@ export default function EscalationRouter() {
     setTimeout(() => setCopied(false), 2000);
   }
 
+  const summaryTask = result ? (result.task || result.node) : null;
+
   return (
     <div className="min-h-screen bg-dos-bg text-dos-text w-full min-w-0">
       <PageHeader
         title="Escalation Intelligence"
         subtitle={
           canBroadenScope && viewScope === 'personal'
-            ? 'Nodes you own that are blocked or overdue'
+            ? 'Tasks you own that are blocked or overdue'
             : canBroadenScope && viewScope === 'department'
-              ? 'Blocked or overdue nodes owned by people in your department'
+              ? 'Blocked or overdue tasks owned by people in your department'
               : canBroadenScope && viewScope === 'organization'
-                ? 'Blocked or overdue nodes across the organization'
+                ? 'Blocked or overdue tasks across the organization'
                 : 'Compute escalation paths using org chart, activity signals, and AI-drafted messages'
         }
       >
@@ -168,30 +178,30 @@ export default function EscalationRouter() {
       </PageHeader>
 
       <div className="p-6 lg:p-8 w-full max-w-none min-w-0">
-        {/* Node selector */}
+        {/* Task selector */}
         <div className="card mb-6">
-          <div className="text-xs text-dos-muted uppercase tracking-wider mb-2">Select blocked or overdue node</div>
+          <div className="text-xs text-dos-muted uppercase tracking-wider mb-2">Select blocked or overdue task</div>
           <div className="flex gap-3">
             <select
               className="input-field flex-1"
-              value={selectedNode}
-              onChange={(e) => setSelectedNode(e.target.value)}
+              value={selectedTask}
+              onChange={(e) => setSelectedTask(e.target.value)}
             >
-              <option value="">Choose a node...</option>
+              <option value="">Choose a task…</option>
               {blockedOrOverdue.map((n) => (
                 <option key={n.id} value={n.id}>
                   [{n.status}] {n.title}
                 </option>
               ))}
             </select>
-            <button className="btn-primary" onClick={computeEscalation} disabled={loading || !selectedNode}>
+            <button className="btn-primary" onClick={computeEscalation} disabled={loading || !selectedTask}>
               Compute Path
             </button>
           </div>
           {blockedOrOverdue.length === 0 && (
             <div className="text-xs text-dos-muted mt-2 flex items-center gap-1.5">
               <span className="text-dos-warning">?</span>
-              No blocked or overdue nodes found — all items are on track.
+              No blocked or overdue tasks found — all items are on track.
             </div>
           )}
         </div>
@@ -209,15 +219,15 @@ export default function EscalationRouter() {
 
         {result && (
           <div className="space-y-4">
-            {/* Node info */}
+            {/* Task summary */}
             <div className="card">
               <div className="flex items-center justify-between">
                 <div>
-                  <div className="text-sm font-medium">{result.node.title}</div>
+                  <div className="text-sm font-medium">{summaryTask.title}</div>
                   <div className="text-xs text-dos-muted mt-1">
-                    Status: <span className="text-dos-danger">{result.node.status}</span>
-                    {result.node.days_overdue > 0 && (
-                      <span className="text-dos-danger ml-2">· {result.node.days_overdue} days overdue</span>
+                    Status: <span className="text-dos-danger">{summaryTask.status}</span>
+                    {summaryTask.days_overdue > 0 && (
+                      <span className="text-dos-danger ml-2">· {summaryTask.days_overdue} days overdue</span>
                     )}
                   </div>
                 </div>
@@ -279,7 +289,7 @@ export default function EscalationRouter() {
             {result.downstream_impact?.length > 0 && (
               <div className="card">
                 <div className="text-xs text-dos-muted uppercase tracking-wider mb-3">
-                  Downstream Impact ({result.downstream_impact.length} nodes affected)
+                  Downstream impact ({result.downstream_impact.length} tasks affected)
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {result.downstream_impact.map((n) => (

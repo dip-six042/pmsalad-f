@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { authUrl, fetchAuthJSON, authFetch, setTenantSlug, refreshSession } from '../../lib/apiClient';
-import { API, BOOTSTRAP_QUERY_KEY } from '../../data/useDummyData';
+import { API, BOOTSTRAP_QUERY_KEY } from '../../data/useWorkspaceData';
 import { persistBrandingLocal, resetWorkspaceAccentToDefault } from '../../lib/branding';
 import LogoActionOverlay from '../../components/LogoActionOverlay';
 

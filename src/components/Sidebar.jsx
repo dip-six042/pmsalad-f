@@ -14,7 +14,7 @@ import {
   MEETINGS_AI_MANAGERS_ROLES,
 } from '../lib/workspaceRole';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
-import { useDummyData } from '../data/useDummyData';
+import { useWorkspaceData } from '../data/useWorkspaceData';
 import { clearSession } from '../lib/apiClient';
 import UserAvatar from './UserAvatar';
 
@@ -201,6 +201,13 @@ function SidebarProfile({ currentUserId, members, workspaceRoleLabel, collapsed 
 
   if (!current) return null;
 
+  const jobTitle = current.job_title && String(current.job_title).trim();
+  const profileSubtitle = jobTitle
+    || (current.role_type === 'ceo' ? 'Workspace owner' : null)
+    || workspaceRoleLabel
+    || current.role
+    || 'Member';
+
   return (
     <div className={`relative ${collapsed ? 'px-2 flex justify-center' : 'px-3'} pt-3 border-t border-dos-border`} ref={ref}>
       <button
@@ -218,7 +225,7 @@ function SidebarProfile({ currentUserId, members, workspaceRoleLabel, collapsed 
               <div className="min-w-0 text-left">
                 <div className="text-[11px] font-medium text-dos-text truncate leading-tight">{current.name}</div>
                 <div className="text-[9px] text-dos-muted truncate leading-tight">
-                  {workspaceRoleLabel || current.job_title || current.role || 'Member'}
+                  {profileSubtitle}
                 </div>
               </div>
               <ChevronDown size={12} className="ml-auto text-dos-muted shrink-0" />
@@ -257,7 +264,7 @@ export default function Sidebar() {
   const location = useLocation();
   const { sidebarCollapsed, setSidebarCollapsed, currentUserId } = useApp();
   const { workspaceRole, workspaceRoleLabel } = useWorkspacePersona();
-  const { data } = useDummyData();
+  const { data } = useWorkspaceData();
   const companyName = data?.org?.name || 'Workspace';
   const companyLogoSrc = data?.org?.logo_url || null;
   const companyInitial = (companyName || 'W').trim().charAt(0).toUpperCase();
@@ -270,7 +277,7 @@ export default function Sidebar() {
     return ids.length === 0 || ids.includes(currentUserId);
   });
 
-  const myTasksCount = (data?.nodes || []).filter(
+  const myTasksCount = (data?.tasks || []).filter(
     (n) => n.owner_id === currentUserId && n.status !== 'resolved' && !n.parent_node_id,
   ).length;
   const badgeMap = { '/execution/tasks': myTasksCount };

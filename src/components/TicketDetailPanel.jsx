@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { fetchAuthJSON, API } from '../lib/apiClient';
-import { BOOTSTRAP_QUERY_KEY, useDummyData } from '../data/useDummyData';
+import { BOOTSTRAP_QUERY_KEY, useWorkspaceData } from '../data/useWorkspaceData';
 import { NOTIFY_COLS, BlockedSuggestionModal, NotifyTransitionModal } from './StatusModals';
 import { useTerminology } from '../hooks/useTerminology';
 import UserAvatar from './UserAvatar';
@@ -149,7 +149,7 @@ function NudgeEscalateButton({ blockerNodeId, currentUserId }) {
 
   useEffect(() => {
     if (!blockerNodeId || !currentUserId) return;
-    fetchAuthJSON(`${API}/nodes/${blockerNodeId}/nudge-status?user_id=${currentUserId}`)
+    fetchAuthJSON(`${API}/tasks/${blockerNodeId}/nudge-status?user_id=${currentUserId}`)
       .then((r) => {
         setNudgeCount(r.nudge_count || 0);
         setCanEscalate(r.escalation_required || false);
@@ -166,7 +166,7 @@ function NudgeEscalateButton({ blockerNodeId, currentUserId }) {
 
   async function sendNudge() {
     try {
-      const r = await fetchAuthJSON(`${API}/nodes/${blockerNodeId}/nudge`, {
+      const r = await fetchAuthJSON(`${API}/tasks/${blockerNodeId}/nudge`, {
         method: 'POST',
         body: JSON.stringify({ from_user_id: currentUserId }),
       });
@@ -179,7 +179,11 @@ function NudgeEscalateButton({ blockerNodeId, currentUserId }) {
     try {
       await fetchAuthJSON(`${API}/escalation/fire`, {
         method: 'POST',
-        body: JSON.stringify({ node_id: blockerNodeId, from_user_id: currentUserId, message: 'Blocking dependency unresolved after multiple nudges' }),
+        body: JSON.stringify({
+          task_id: blockerNodeId,
+          from_user_id: currentUserId,
+          message: 'Blocking dependency unresolved after multiple nudges',
+        }),
       });
       setStatus('escalated');
     } catch { setStatus('error'); }
@@ -222,7 +226,7 @@ function SubtaskRow({ subtask, members, onToggle }) {
 // ── Main panel ────────────────────────────────────────────────────────────────
 export default function TicketDetailPanel({ nodeId, members, onClose, currentUserId }) {
   const qc = useQueryClient();
-  const { data: bootstrap } = useDummyData();
+  const { data: bootstrap } = useWorkspaceData();
   const okrPlans = bootstrap?.okr_plans || [];
   const meetings = bootstrap?.meetings || [];
   const [data, setData] = useState(null);
@@ -292,7 +296,7 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
           setAttachments((prev) => {
             const updated = [...prev, ...newItems].slice(0, MAX_ATTACHMENTS);
             // Persist immediately
-            fetchAuthJSON(`${API}/nodes/${nodeId}`, {
+            fetchAuthJSON(`${API}/tasks/${nodeId}`, {
               method: 'PATCH',
               body: JSON.stringify({ attachments: updated }),
             }).catch(() => {});
@@ -308,7 +312,7 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
   function removeAttachment(idx) {
     setAttachments((prev) => {
       const updated = prev.filter((_, i) => i !== idx);
-      fetchAuthJSON(`${API}/nodes/${nodeId}`, {
+      fetchAuthJSON(`${API}/tasks/${nodeId}`, {
         method: 'PATCH',
         body: JSON.stringify({ attachments: updated }),
       }).catch(() => {});
@@ -323,7 +327,7 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
     const comment = { author_id: currentUserId, text, created_at: new Date().toISOString() };
     const updated = [...comments, comment];
     try {
-      await fetchAuthJSON(`${API}/nodes/${nodeId}`, {
+      await fetchAuthJSON(`${API}/tasks/${nodeId}`, {
         method: 'PATCH',
         body: JSON.stringify({ comments: updated }),
       });
@@ -341,8 +345,9 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
       const res = await fetchAuthJSON(`${API}/kanban/node/${nodeId}`);
       setData(res);
       // Hydrate attachments + comments from persisted node data
-      if (res?.node?.attachments?.length) setAttachments(res.node.attachments);
-      if (res?.node?.comments?.length) setComments(res.node.comments);
+      const t = res?.task ?? res?.node;
+      if (t?.attachments?.length) setAttachments(t.attachments);
+      if (t?.comments?.length) setComments(t.comments);
     } catch (e) {
       setLoadError(e?.message || 'Failed to load ticket');
     } finally {
@@ -355,7 +360,7 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
   // Fetch any pending status inference for this node
   useEffect(() => {
     if (!nodeId) return;
-    fetchAuthJSON(`${API}/nodes/${nodeId}/status-inference`)
+    fetchAuthJSON(`${API}/tasks/${nodeId}/status-inference`)
       .then((r) => setStatusInference(r?.inference || null))
       .catch(() => {});
   }, [nodeId]);
@@ -364,7 +369,7 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
     setSaving(true);
     setPatchError(null);
     try {
-      await fetchAuthJSON(`${API}/nodes/${nodeId}`, {
+      await fetchAuthJSON(`${API}/tasks/${nodeId}`, {
         method: 'PATCH',
         body: JSON.stringify(fields),
       });
@@ -410,13 +415,13 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
       // Only send workflow_status + blocking_reason to the status endpoint
       const patchBody = { workflow_status: ws };
       if (extras.reason) patchBody.blocking_reason = extras.reason;
-      await fetchAuthJSON(`${API}/kanban/nodes/${nodeId}/status`, {
+      await fetchAuthJSON(`${API}/kanban/tasks/${nodeId}/status`, {
         method: 'PATCH',
         body: JSON.stringify(patchBody),
       });
       // Separately create a dependency node if requested from the blocked modal
       if (extras.createDep && extras.depTitle) {
-        await fetchAuthJSON(`${API}/nodes`, {
+        await fetchAuthJSON(`${API}/tasks`, {
           method: 'POST',
           body: JSON.stringify({
             title: extras.depTitle,
@@ -459,12 +464,12 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
     // subtaskId is either a checklist item id (st_xxx) or a legacy standalone node id
     if (subtaskId.startsWith('st_') || subtaskId.startsWith('st_node')) {
       // New checklist format — toggle via parent
-      await fetchAuthJSON(`${API}/nodes/${nodeId}/subtasks/${subtaskId}/toggle`, {
+      await fetchAuthJSON(`${API}/tasks/${nodeId}/subtasks/${subtaskId}/toggle`, {
         method: 'POST',
       });
     } else {
       // Legacy standalone node subtask — toggle via PATCH
-      await fetchAuthJSON(`${API}/nodes/${subtaskId}`, {
+      await fetchAuthJSON(`${API}/tasks/${subtaskId}`, {
         method: 'PATCH',
         body: JSON.stringify({
           status: isDone ? 'in_progress' : 'resolved',
@@ -478,7 +483,7 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
 
   async function addSubtask() {
     if (!newSubtaskTitle.trim()) return;
-    await fetchAuthJSON(`${API}/nodes/${nodeId}/subtasks/add`, {
+    await fetchAuthJSON(`${API}/tasks/${nodeId}/subtasks/add`, {
       method: 'POST',
       body: JSON.stringify({ title: newSubtaskTitle.trim() }),
     });
@@ -493,7 +498,7 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
     setAiSuggesting(true);
     setAiSubtaskError('');
     try {
-      const res = await fetchAuthJSON(`${API}/nodes/${nodeId}/suggest-subtasks`, {
+      const res = await fetchAuthJSON(`${API}/tasks/${nodeId}/suggest-subtasks`, {
         method: 'POST',
         body: JSON.stringify({ user_id: currentUserId }),
       });
@@ -511,7 +516,7 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
     setAiConfirming(true);
     setAiSubtaskError('');
     try {
-      await fetchAuthJSON(`${API}/nodes/${nodeId}/subtasks/confirm`, {
+      await fetchAuthJSON(`${API}/tasks/${nodeId}/subtasks/confirm`, {
         method: 'POST',
         body: JSON.stringify({ selected_titles, user_id: currentUserId }),
       });
@@ -662,7 +667,7 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
                           onClick={async () => {
                             setConfirmingInference(true);
                             try {
-                              await fetchAuthJSON(`${API}/nodes/${nodeId}/status-inference/confirm`, {
+                              await fetchAuthJSON(`${API}/tasks/${nodeId}/status-inference/confirm`, {
                                 method: 'POST',
                                 body: JSON.stringify({ inference_id: statusInference.id }),
                               });
@@ -679,7 +684,7 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
                         <button
                           type="button"
                           onClick={async () => {
-                            await fetchAuthJSON(`${API}/nodes/${nodeId}/status-inference/dismiss`, {
+                            await fetchAuthJSON(`${API}/tasks/${nodeId}/status-inference/dismiss`, {
                               method: 'POST',
                               body: JSON.stringify({ inference_id: statusInference.id }),
                             });

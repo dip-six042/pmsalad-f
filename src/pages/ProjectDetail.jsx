@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, AlertTriangle, CheckCircle, Clock, Circle, Map, Calendar, Target, Shield, Kanban, Network, Trash2, X } from 'lucide-react';
-import { useDummyData, API, BOOTSTRAP_QUERY_KEY } from '../data/useDummyData';
+import { useWorkspaceData, API, BOOTSTRAP_QUERY_KEY } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
 import { useApp } from '../context/AppContext';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
@@ -37,7 +37,7 @@ const NODE_STATUS_CONFIG = {
   pending:            { icon: Circle,        color: 'text-dos-muted',   bg: 'bg-dos-muted/8'   },
 };
 
-const TABS = ['Overview', 'Nodes', 'Content', 'OKR Planning'];
+const TABS = ['Overview', 'Tasks', 'Content', 'OKR Planning'];
 
 function OverviewTab({ project, members }) {
   const owner = members.find((m) => m.id === project.owner_id);
@@ -232,7 +232,7 @@ function OverviewTab({ project, members }) {
   );
 }
 
-function NodesTab({ nodes, members, openDrawer, projectId }) {
+function TasksTab({ nodes, members, openDrawer, projectId }) {
   const { TsC } = useTerminology();
   const navigate = useNavigate();
   return (
@@ -261,7 +261,7 @@ function NodesTab({ nodes, members, openDrawer, projectId }) {
               )}
               <button
                 type="button"
-                onClick={() => navigate(`/execution/map?project_id=${projectId}&node=${node.id}`)}
+                onClick={() => navigate(`/execution/map?project_id=${projectId}&task=${node.id}`)}
                 title="View in graph"
                 className="p-1 rounded-md text-dos-muted hover:text-dos-text hover:bg-dos-surface2 transition-colors shrink-0"
               >
@@ -324,7 +324,7 @@ function DeleteProjectModal({ projectName, onConfirm, onClose, deleting }) {
           <div className="rounded-lg bg-dos-danger/5 border border-dos-danger/20 px-4 py-3 space-y-1.5">
             <p className="text-xs font-medium text-dos-danger">The following will be permanently deleted:</p>
             <ul className="text-xs text-dos-danger/80 space-y-0.5 leading-relaxed">
-              <li>· All tasks and dependency nodes in this project</li>
+              <li>· All tasks and dependencies in this project</li>
               <li>· The workspace, workflow config, and kanban board</li>
               <li>· All sprints, OKR plans, and quarterly plans</li>
               <li>· Project content files and AI-indexed chunks</li>
@@ -377,7 +377,7 @@ function DeleteProjectModal({ projectName, onConfirm, onClose, deleting }) {
 export default function ProjectDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { data: appData } = useDummyData();
+  const { data: appData } = useWorkspaceData();
   const { openDrawer } = useApp();
   const { workspaceRole } = useWorkspacePersona();
   const { TsC } = useTerminology();
@@ -446,7 +446,8 @@ export default function ProjectDetail() {
   const project = data;
   const cfg = STATUS_CONFIG[project.status] || STATUS_CONFIG.draft;
   const owner = members.find((m) => m.id === project.owner_id);
-  const pct = project.node_count ? Math.round(((project.resolved_count || 0) / project.node_count) * 100) : 0;
+  const tc = project.task_count ?? project.node_count;
+  const pct = tc ? Math.round(((project.resolved_count || 0) / tc) * 100) : 0;
 
   return (
     <div className="min-h-screen bg-dos-bg w-full min-w-0">
@@ -509,7 +510,7 @@ export default function ProjectDetail() {
         {/* Mini progress bar */}
         <div className="mt-4 w-full max-w-2xl">
           <div className="flex items-center justify-between text-[10px] text-dos-muted mb-1">
-            <span>{project.resolved_count || 0} / {project.node_count || 0} tasks resolved</span>
+            <span>{project.resolved_count || 0} / {tc || 0} tasks resolved</span>
             <span className="font-mono font-bold">{pct}%</span>
           </div>
           <div className="h-1.5 bg-dos-surface2 rounded-full overflow-hidden">
@@ -520,7 +521,7 @@ export default function ProjectDetail() {
         {/* Tabs */}
         <div className="flex gap-0 mt-5 -mb-px">
           {TABS.map((tab) => {
-            const label = tab === 'Nodes' ? TsC : tab;
+            const label = tab === 'Tasks' ? TsC : tab;
             return (
               <button
                 key={tab}
@@ -530,7 +531,9 @@ export default function ProjectDetail() {
                 }`}
               >
                 {label}
-                {tab === 'Nodes' && project.node_count > 0 && <span className="ml-1.5 text-[9px] text-dos-muted">({project.node_count})</span>}
+                {tab === 'Tasks' && (project.task_count ?? project.node_count) > 0 && (
+                  <span className="ml-1.5 text-[9px] text-dos-muted">({project.task_count ?? project.node_count})</span>
+                )}
               </button>
             );
           })}
@@ -540,7 +543,7 @@ export default function ProjectDetail() {
       {/* Tab content */}
       <div className="p-6 lg:p-8 w-full min-w-0">
         {activeTab === 'Overview'     && <OverviewTab project={project} members={members} />}
-        {activeTab === 'Nodes'        && <NodesTab nodes={project.nodes || []} members={members} openDrawer={openDrawer} projectId={id} />}
+        {activeTab === 'Tasks'        && <TasksTab nodes={project.tasks || []} members={members} openDrawer={openDrawer} projectId={id} />}
         {activeTab === 'Content'      && <ProjectContentPanel projectId={id} />}
         {activeTab === 'OKR Planning' && <ProjectOKRTab project={project} />}
       </div>

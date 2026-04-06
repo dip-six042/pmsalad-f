@@ -1,12 +1,13 @@
 import React, { useEffect } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from './lib/queryClient';
 import { AppProvider, useApp } from './context/AppContext';
 import { ClockPreferencesProvider } from './context/ClockPreferencesContext';
 
 import Sidebar from './components/Sidebar';
 import Topbar from './components/Topbar';
-import NodeDrawer from './components/NodeDrawer';
+import TaskDrawer from './components/TaskDrawer';
 import CommandPalette from './components/CommandPalette';
 import NotificationsModal from './components/NotificationsModal';
 import RequireAuth from './components/RequireAuth';
@@ -38,10 +39,6 @@ import Login from './pages/Login';
 import Signup from './pages/Signup';
 import Onboarding from './pages/onboarding/Onboarding';
 import AcceptInvite from './pages/AcceptInvite';
-
-const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: 1, staleTime: 30000 } },
-});
 
 function KeyboardShortcuts() {
   const { togglePalette } = useApp();
@@ -106,7 +103,7 @@ function AuthenticatedTree() {
       <RoleRouteGuard>
         <AppShell />
       </RoleRouteGuard>
-      <NodeDrawer />
+      <TaskDrawer />
       <NotificationsModal />
       <CommandPalette />
       <KeyboardShortcuts />

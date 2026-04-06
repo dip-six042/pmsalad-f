@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useApp } from '../context/AppContext';
-import { useDummyData } from '../data/useDummyData';
+import { useWorkspaceData } from '../data/useWorkspaceData';
 import { usePageState } from '../data/usePageState';
 import { useWorkspacePersona } from './useWorkspacePersona';
 import { WORKSPACE_ROLE } from '../lib/workspaceRole';
@@ -21,7 +21,7 @@ export function deptMatches(a, b) {
  */
 export function useLeadershipCapabilities() {
   const { currentUserId } = useApp();
-  const { data } = useDummyData();
+  const { data } = useWorkspaceData();
   const { workspaceRole } = useWorkspacePersona();
   const member = data?.team_members?.find((m) => m.id === currentUserId);
   const roleType = member?.role_type;

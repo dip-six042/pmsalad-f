@@ -16,7 +16,7 @@ import {
   Sparkles, Copy, Target, BarChart2, Layers, ExternalLink,
   Calendar, ChevronRight, ChevronDown, Briefcase, X,
 } from 'lucide-react';
-import { useDummyData, useHealthCheck, apiPost } from '../data/useDummyData';
+import { useWorkspaceData, useHealthCheck, apiPost } from '../data/useWorkspaceData';
 import { useApp } from '../context/AppContext';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
 import {
@@ -31,10 +31,31 @@ import PersonalReviewModal from '../components/PersonalReviewModal';
 import ClockWidget from '../components/ClockWidget';
 import UserAvatar from '../components/UserAvatar';
 import { fetchAuthJSON, API } from '../lib/apiClient';
+import { useClockPreferences } from '../context/ClockPreferencesContext';
 
 const MANAGERS = LEADERSHIP_WORKSPACE_ROLES;
 
 // ── Helpers ────────────────────────────────────────────────────────────────
+/** Hour 0–23 in the user's clock timezone (or local when timezone is unset). */
+function hourInUserTimezone(date, timezone) {
+  const opts = {};
+  if (timezone && String(timezone).trim()) opts.timeZone = timezone;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    ...opts,
+    hour: 'numeric',
+    hour12: false,
+  }).formatToParts(date);
+  const h = parts.find((p) => p.type === 'hour');
+  return h != null ? Number(h.value) : date.getHours();
+}
+
+/** Morning (midnight–11:59), afternoon (noon–3:59), evening (4:00–11:59pm). */
+function phraseForHour(h) {
+  if (h >= 0 && h < 12) return 'Good morning';
+  if (h >= 12 && h < 16) return 'Good afternoon';
+  return 'Good evening';
+}
+
 function memberInitial(name) {
   const s = String(name || '?').trim();
   return s ? s.charAt(0).toUpperCase() : '?';
@@ -778,15 +799,27 @@ function MeetingReviewCards({ currentUserId }) {
 
 // ── Main Home ──────────────────────────────────────────────────────────────
 export default function Home() {
-  const { data } = useDummyData();
+  const { data } = useWorkspaceData();
   const { data: health } = useHealthCheck();
   const { currentUserId, openDrawer } = useApp();
   const { workspaceRole } = useWorkspacePersona();
   const [viewScope, setViewScope] = useWorkspaceViewScope();
   const { canBroadenScope, broadScopeTarget } = useLeadershipCapabilities();
   const [impactScopes, setImpactScopes] = useState(null);
+  const { prefs: clockPrefs } = useClockPreferences();
+  const [greetingNow, setGreetingNow] = useState(() => new Date());
 
-  const nodes      = data?.nodes || [];
+  useEffect(() => {
+    const id = setInterval(() => setGreetingNow(new Date()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const timeGreeting = useMemo(() => {
+    const h = hourInUserTimezone(greetingNow, clockPrefs.timezone);
+    return phraseForHour(h);
+  }, [greetingNow, clockPrefs.timezone]);
+
+  const nodes      = data?.tasks || [];
   const members    = data?.team_members || [];
   const projects   = data?.projects || [];
   const okrPlans   = data?.okr_plans || [];
@@ -900,8 +933,8 @@ export default function Home() {
         <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <h1 className="text-2xl font-semibold text-dos-text tracking-tight">
-              {currentUser?.name
-                ? `Good morning, ${currentUser.name.trim().split(/\s+/)[0]}`
+              {currentUser?.name?.trim()
+                ? `${timeGreeting}, ${currentUser.name.trim().split(/\s+/)[0]}`
                 : 'Welcome back'}
             </h1>
             <p className="text-sm text-dos-muted mt-0.5">
@@ -940,9 +973,9 @@ export default function Home() {
 
         {impactScopes && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-            <StatCard label="Personal Impact" value={impactScopes.personal?.score ?? 0} color="text-dos-accent" icon={Target} sub={`${impactScopes.personal?.node_count ?? 0} nodes`} />
-            <StatCard label="Department Impact" value={impactScopes.department?.score ?? 0} color="text-dos-warning" icon={Users} sub={`${impactScopes.department?.node_count ?? 0} nodes`} />
-            <StatCard label="Company Impact" value={impactScopes.company?.score ?? 0} color="text-dos-success" icon={BarChart2} sub={`${impactScopes.company?.node_count ?? 0} nodes`} />
+            <StatCard label="Personal Impact" value={impactScopes.personal?.score ?? 0} color="text-dos-accent" icon={Target} sub={`${impactScopes.personal?.task_count ?? impactScopes.personal?.node_count ?? 0} tasks`} />
+            <StatCard label="Department Impact" value={impactScopes.department?.score ?? 0} color="text-dos-warning" icon={Users} sub={`${impactScopes.department?.task_count ?? impactScopes.department?.node_count ?? 0} tasks`} />
+            <StatCard label="Company Impact" value={impactScopes.company?.score ?? 0} color="text-dos-success" icon={BarChart2} sub={`${impactScopes.company?.task_count ?? impactScopes.company?.node_count ?? 0} tasks`} />
           </div>
         )}
 

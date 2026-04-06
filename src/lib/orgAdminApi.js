@@ -18,16 +18,26 @@ export async function patchOrgMember(memberId, body) {
   });
 }
 
-export async function postOrgInvite(body) {
-  return fetchAuthJSON(`${API}/org/invites`, {
+export async function postOrgMember(body) {
+  return fetchAuthJSON(`${API}/org/members`, {
     method: 'POST',
     body: JSON.stringify(body),
   });
 }
 
-export async function deleteOrgInvite(email) {
-  return fetchAuthJSON(`${API}/org/invites`, {
-    method: 'DELETE',
-    body: JSON.stringify({ email }),
+export async function postOrgMembersBatch(members) {
+  return fetchAuthJSON(`${API}/org/members/batch`, {
+    method: 'POST',
+    body: JSON.stringify({ members }),
   });
+}
+
+export async function deleteOrgMember(memberId) {
+  return fetchAuthJSON(`${API}/org/members/${encodeURIComponent(memberId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function fetchOrgAuditEvents() {
+  return fetchAuthJSON(`${API}/org/audit-events`);
 }

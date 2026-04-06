@@ -13,14 +13,14 @@ import '@xyflow/react/dist/style.css';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Filter, AlertTriangle, Clock, CheckCircle, Circle, Plus, X, Home, ChevronDown, RotateCcw, ChevronsRight, PenLine, ArrowLeft, Sparkles, MapPin, PanelRight, Bell, Mail } from 'lucide-react';
-import { apiPost, API } from '../data/useDummyData';
+import { apiPost, API } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
-import { useDummyData } from '../data/useDummyData';
+import { useWorkspaceData } from '../data/useWorkspaceData';
 import { useApp } from '../context/AppContext';
 import { usePageState } from '../data/usePageState';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
 import { WORKSPACE_ROLE } from '../lib/workspaceRole';
-import { OPEN_NODE_STORAGE_KEY } from '../lib/notificationNavigation';
+import { OPEN_TASK_STORAGE_KEY } from '../lib/notificationNavigation';
 import { useTerminology } from '../hooks/useTerminology';
 import UserAvatar from '../components/UserAvatar';
 
@@ -101,7 +101,7 @@ function DependencyNode({ data, selected }) {
     if (!data.id || nudging || nudgeSent) return;
     setNudging(true);
     try {
-      const result = await fetchAuthJSON(`${API}/nodes/${data.id}/nudge`, {
+      const result = await fetchAuthJSON(`${API}/tasks/${data.id}/nudge`, {
         method: 'POST',
         body: JSON.stringify({ from_user_id: currentUserId, test_mode: true }),
       });
@@ -122,11 +122,11 @@ function DependencyNode({ data, selected }) {
     e.stopPropagation();
     if (!data.id) return;
     try {
-      localStorage.setItem('dos:escalation_node', JSON.stringify(data.id));
+      localStorage.setItem('dos:escalation_task', JSON.stringify(data.id));
     } catch {
       /* ignore */
     }
-    navigate('/workflow/escalations', { state: { prefill: { node_id: data.id } } });
+    navigate('/workflow/escalations', { state: { prefill: { task_id: data.id } } });
   }
 
   if (data.nodeType === 'root') {
@@ -247,7 +247,7 @@ function DependencyNode({ data, selected }) {
             <button
               type="button"
               onClick={handleMapEscalate}
-              title="Escalate this node"
+              title={`Escalate this ${T}`}
               className="flex items-center justify-center w-7 h-7 rounded-md bg-dos-danger/15 border border-dos-danger/35 text-dos-danger hover:bg-dos-danger/25"
             >
               <Mail size={12} />
@@ -278,6 +278,7 @@ function DependencyNode({ data, selected }) {
 
 // ── Custom edge with Insert Between "+" button and click-to-delete ────────────
 function EdgeWithInsert({ id, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, style, markerEnd, selected }) {
+  const { T } = useTerminology();
   const [edgePath, labelX, labelY] = getSmoothStepPath({
     sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition,
     borderRadius: 22,
@@ -309,7 +310,7 @@ function EdgeWithInsert({ id, source, target, sourceX, sourceY, targetX, targetY
           ) : (
             <button
               onClick={(e) => { e.stopPropagation(); data?.onInsert?.(id, source, target); }}
-              title="Insert node between"
+              title={`Insert ${T} between`}
               style={{ width: 18, height: 18, borderRadius: '50%', background: 'rgb(var(--dos-surface2))', border: '1px solid rgb(var(--dos-border))', color: 'rgb(var(--dos-muted))', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: 0.7, transition: 'opacity 0.15s' }}
               onMouseEnter={(e) => { e.currentTarget.style.opacity = '1'; e.currentTarget.style.borderColor = 'rgb(var(--dos-accent))'; e.currentTarget.style.color = 'rgb(var(--dos-accent))'; }}
               onMouseLeave={(e) => { e.currentTarget.style.opacity = '0.7'; e.currentTarget.style.borderColor = 'rgb(var(--dos-border))'; e.currentTarget.style.color = 'rgb(var(--dos-muted))'; }}
@@ -610,7 +611,7 @@ function AddNodeModal({ context, onAdd, onClose, members = [], existingNodes = [
         </div>
         {isToolbar && (
           <div>
-            <label className="text-[10px] text-dos-muted uppercase tracking-wider block mb-1">Link after node (optional)</label>
+            <label className="text-[10px] text-dos-muted uppercase tracking-wider block mb-1">Link after task (optional)</label>
             <select value={linkFromId} onChange={(e) => setLinkFromId(e.target.value)} className="input-field text-sm">
               <option value="">No link (standalone)</option>
               {existingNodes.map((n) => <option key={n.id} value={n.id}>{n.title}</option>)}
@@ -702,7 +703,7 @@ function WhiteboardDAGCanvas({ nodes, edges }) {
 
 function WhiteboardWidget() {
   const { T, Ts } = useTerminology();
-  const { selectedProjectId } = useApp();
+  const { selectedProjectId, currentUserId } = useApp();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [transcript, setTranscript] = useState('');
@@ -744,7 +745,7 @@ function WhiteboardWidget() {
     setPushing(true);
     try {
       await Promise.all(approved.map((n) =>
-        fetchAuthJSON(`${API}/nodes`, {
+        fetchAuthJSON(`${API}/tasks`, {
           method: 'POST',
           body: JSON.stringify({
             title: n.label,
@@ -848,10 +849,10 @@ function WhiteboardWidget() {
                     <WhiteboardDAGCanvas nodes={result.nodes} edges={result.edges || []} />
                   </div>
 
-                  {/* Node checklist */}
+                  {/* Task checklist */}
                   <div>
                     <div className="text-[10px] text-dos-muted uppercase tracking-wider mb-2">
-                      Select nodes to push — {approvedCount}/{result.nodes.length} selected
+                      Select {Ts} to push — {approvedCount}/{result.nodes.length} selected
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       {result.nodes.map((node) => (
@@ -900,7 +901,9 @@ function WhiteboardWidget() {
             {/* Footer — only on review step */}
             {step === 'review' && (
               <div className="px-5 py-4 border-t border-dos-border shrink-0 flex items-center justify-between gap-3">
-                <span className="text-xs text-dos-muted">{approvedCount} node{approvedCount !== 1 ? 's' : ''} selected</span>
+                <span className="text-xs text-dos-muted">
+                  {approvedCount} {approvedCount !== 1 ? Ts : T} selected
+                </span>
                 <button
                   className="btn-primary text-xs py-2 px-5 disabled:opacity-50 flex items-center gap-2"
                   disabled={approvedCount === 0 || pushing}
@@ -1089,7 +1092,7 @@ const STATUS_FILTERS = ['all', 'dependencies', 'blocked', 'in_progress', 'pendin
 
 function ExecutionMapInner() {
   const { screenToFlowPosition, fitView } = useReactFlow();
-  const { data } = useDummyData();
+  const { data } = useWorkspaceData();
   const queryClient = useQueryClient();
   const { openDrawer, resolveOwner, currentUserId, selectedProjectId, setSelectedProjectId } = useApp();
   const mapLocation = useLocation();
@@ -1146,7 +1149,7 @@ function ExecutionMapInner() {
   const allProjects = data?.projects  || [];
   // Scope nodes to the current user's visible projects (plain computation — no extra hook)
   const allNodes = (() => {
-    const raw = data?.nodes || [];
+    const raw = data?.tasks || [];
     if (!allProjects.length) return raw;
     const visibleProjectIds = new Set(allProjects.map((p) => p.id));
     const nodeToProject = {};
@@ -1218,27 +1221,27 @@ function ExecutionMapInner() {
   useEffect(() => {
     if (mapLocation.pathname !== '/execution/map') return;
     try {
-      const raw = sessionStorage.getItem(OPEN_NODE_STORAGE_KEY);
+      const raw = sessionStorage.getItem(OPEN_TASK_STORAGE_KEY);
       if (!raw) return;
       const parsed = JSON.parse(raw);
-      const nodeId = parsed?.nodeId;
+      const nodeId = parsed?.taskId || parsed?.nodeId;
       if (!nodeId) return;
-      sessionStorage.removeItem(OPEN_NODE_STORAGE_KEY);
+      sessionStorage.removeItem(OPEN_TASK_STORAGE_KEY);
       if (parsed.projectId) setSelectedProjectId(parsed.projectId);
       setTimeout(() => openDrawer(nodeId), 100);
     } catch {
       try {
-        sessionStorage.removeItem(OPEN_NODE_STORAGE_KEY);
+        sessionStorage.removeItem(OPEN_TASK_STORAGE_KEY);
       } catch {
         // ignore
       }
     }
   }, [mapLocation.pathname, mapLocation.key, setSelectedProjectId, openDrawer]);
 
-  // If ?node=<id> is in the URL, auto-select the project containing that node and open its drawer.
-  // Runs once when allNodes first populates (data load).
+  // If ?task=<id> (or legacy ?node=) is in the URL, select project and open drawer.
   useEffect(() => {
-    const targetNodeId = new URLSearchParams(mapLocation.search).get('node');
+    const params = new URLSearchParams(mapLocation.search);
+    const targetNodeId = params.get('task') || params.get('node');
     if (!targetNodeId || !allNodes.length) return;
     // Find the project that owns this node
     const nodeProjectMap = {};
@@ -1415,7 +1418,7 @@ function ExecutionMapInner() {
     const targetNode = allNodes.find((n) => n.id === targetId);
     if (targetNode) {
       const updated = (targetNode.depends_on || []).filter((d) => d !== sourceId);
-      fetchAuthJSON(`${API}/nodes/${targetId}`, {
+      fetchAuthJSON(`${API}/tasks/${targetId}`, {
         method: 'PATCH',
         body: JSON.stringify({ depends_on: updated }),
       }).then(() => queryClient.invalidateQueries({ queryKey: ['bootstrap'] }))
@@ -1505,7 +1508,7 @@ function ExecutionMapInner() {
     const targetNode = allNodes.find((n) => n.id === connection.target);
     if (targetNode) {
       const merged = [...new Set([...(targetNode.depends_on || []), connection.source])];
-      fetchAuthJSON(`${API}/nodes/${connection.target}`, {
+      fetchAuthJSON(`${API}/tasks/${connection.target}`, {
         method: 'PATCH',
         body: JSON.stringify({ depends_on: merged }),
       }).then(() => queryClient.invalidateQueries({ queryKey: ['bootstrap'] }))
@@ -1525,12 +1528,12 @@ function ExecutionMapInner() {
 
   // ── Dept-head approval actions ───────────────────────────────────────────
   async function handleApproveNode(nodeId) {
-    await fetchAuthJSON(`${API}/nodes/${nodeId}`, { method: 'PATCH', body: JSON.stringify({ status: 'resolved' }) });
+    await fetchAuthJSON(`${API}/tasks/${nodeId}`, { method: 'PATCH', body: JSON.stringify({ status: 'resolved' }) });
     await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
   }
 
   async function handleRejectNode(nodeId) {
-    await fetchAuthJSON(`${API}/nodes/${nodeId}`, { method: 'PATCH', body: JSON.stringify({ status: 'in_progress' }) });
+    await fetchAuthJSON(`${API}/tasks/${nodeId}`, { method: 'PATCH', body: JSON.stringify({ status: 'in_progress' }) });
     await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
   }
 
@@ -1588,7 +1591,7 @@ function ExecutionMapInner() {
 
     // Persist to backend
     try {
-      const { node } = await fetchAuthJSON(`${API}/nodes`, {
+      const { task: node } = await fetchAuthJSON(`${API}/tasks`, {
         method: 'POST',
         body: JSON.stringify({
           title, type,
@@ -1650,7 +1653,7 @@ function ExecutionMapInner() {
           : baseDeps.filter((d) => d !== insertContext.sourceId);
         const updatedDeps = [...new Set(pruned.concat(node.id))];
 
-        await fetchAuthJSON(`${API}/nodes/${insertContext.targetId}`, {
+        await fetchAuthJSON(`${API}/tasks/${insertContext.targetId}`, {
           method: 'PATCH',
           body: JSON.stringify({ depends_on: updatedDeps.length ? updatedDeps : [node.id] }),
         });
@@ -1665,7 +1668,7 @@ function ExecutionMapInner() {
       if (!dragFrom && !insertContext && node?.id) {
         setTimeout(async () => {
           try {
-            const result = await fetchAuthJSON(`${API}/nodes/${node.id}/apply-ai-connections`, { method: 'POST' });
+            const result = await fetchAuthJSON(`${API}/tasks/${node.id}/apply-ai-connections`, { method: 'POST' });
             if (result?.applied?.length > 0) {
               // AI connected the node — remove it from standalone list and refresh
               setSkipRootIds((prev) => prev.filter((id) => id !== node.id));
@@ -1762,7 +1765,7 @@ function ExecutionMapInner() {
                 if (reanalyzingDAG) return;
                 setReanalyzingDAG(true);
                 try {
-                  await fetchAuthJSON(`${API}/nodes/reanalyze-dag`, {
+                  await fetchAuthJSON(`${API}/tasks/reanalyze-dag`, {
                     method: 'POST',
                     body: JSON.stringify({ project_id: selectedProjectId }),
                   });
@@ -2073,7 +2076,7 @@ function MapLoading() {
 // ── Outer wrapper — key resets ReactFlow when project changes ─────────────────
 export default function ExecutionMap() {
   const { selectedProjectId, setSelectedProjectId } = useApp();
-  const { data } = useDummyData();
+  const { data } = useWorkspaceData();
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const fromWorkspace = params.get('from') === 'workspace';

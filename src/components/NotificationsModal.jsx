@@ -3,15 +3,15 @@ import { useQueryClient } from '@tanstack/react-query';
 import { X, Bell } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
-import { useDummyData, API, BOOTSTRAP_QUERY_KEY } from '../data/useDummyData';
+import { useWorkspaceData, API, BOOTSTRAP_QUERY_KEY } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
-import { getNotificationTarget, OPEN_NODE_STORAGE_KEY } from '../lib/notificationNavigation';
+import { getNotificationTarget, OPEN_TASK_STORAGE_KEY } from '../lib/notificationNavigation';
 
 export default function NotificationsModal() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { notificationsModalOpen, closeNotificationsModal, currentUserId, setSelectedProjectId } = useApp();
-  const { data } = useDummyData();
+  const { data } = useWorkspaceData();
   const notifications = data?.notifications || [];
 
   const mine = notifications.filter((n) => n.user_id === currentUserId);
@@ -31,17 +31,21 @@ export default function NotificationsModal() {
       await queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
     }
 
-    const target = getNotificationTarget(n, { nodes: data?.nodes, projects: data?.projects });
+    const target = getNotificationTarget(n, { tasks: data?.tasks, projects: data?.projects });
     closeNotificationsModal();
-    if (target.openNode) {
+    const openPayload = target.openTask || target.openNode;
+    if (openPayload) {
       try {
-        sessionStorage.setItem(OPEN_NODE_STORAGE_KEY, JSON.stringify(target.openNode));
+        const normalized = openPayload.taskId
+          ? openPayload
+          : { taskId: openPayload.nodeId, projectId: openPayload.projectId };
+        sessionStorage.setItem(OPEN_TASK_STORAGE_KEY, JSON.stringify(normalized));
       } catch {
         /* ignore */
       }
     }
-    if (target.path === '/execution/map' && (target.openNode?.projectId || target.projectId)) {
-      setSelectedProjectId(target.openNode?.projectId || target.projectId);
+    if (target.path === '/execution/map' && ((target.openTask || target.openNode)?.projectId || target.projectId)) {
+      setSelectedProjectId((target.openTask || target.openNode)?.projectId || target.projectId);
     }
     navigate({ pathname: target.path, search: target.search || '' });
   }

@@ -13,11 +13,12 @@ import {
   SplitSquareHorizontal, Crosshair, Edit3, ChevronRight, Star, Crown,
   Timer, TrendingDown,
 } from 'lucide-react';
-import { useDummyData } from '../data/useDummyData';
+import { useWorkspaceData } from '../data/useWorkspaceData';
 import { useApp } from '../context/AppContext';
 import { usePageState } from '../data/usePageState';
 import { useNavigate } from 'react-router-dom';
 import { API, fetchAuthJSON } from '../lib/apiClient';
+import { useTerminology } from '../hooks/useTerminology';
 
 // Synthetic sparkline data — generates plausible weekly trend for KPI context
 function generateSparkline(currentValue, weeks = 6) {
@@ -53,16 +54,16 @@ const LOADING_STAGES = [
 ];
 
 const PREBUILT_PACKS = [
-  { id: 'bottleneck',       label: 'Bottleneck Map',                icon: Map,          query: 'Show nodes with the most downstream blockers',                    color: 'text-red-400',    bg: 'bg-red-500/10',    border: 'border-red-500/20' },
+  { id: 'bottleneck',       label: 'Bottleneck Map',                icon: Map,          query: 'Show tasks with the most downstream blockers',                    color: 'text-red-400',    bg: 'bg-red-500/10',    border: 'border-red-500/20' },
   { id: 'timeline',         label: 'Timeline Risk Projection',      icon: Clock,        query: 'Compare planned vs actual progress across phases',                color: 'text-amber-400',  bg: 'bg-amber-500/10',  border: 'border-amber-500/20' },
-  { id: 'centrality',       label: 'Centrality Map',                icon: Crosshair,    query: 'Show nodes with the highest centrality score',                    color: 'text-dos-accent', bg: 'bg-dos-accent/10', border: 'border-dos-accent/25' },
+  { id: 'centrality',       label: 'Centrality Map',                icon: Crosshair,    query: 'Show tasks with the highest centrality score',                    color: 'text-dos-accent', bg: 'bg-dos-accent/10', border: 'border-dos-accent/25' },
   { id: 'planned_actual',   label: 'Planned vs Actual Dashboard',   icon: Target,       query: 'Compare planned completion vs actual completion by phase',         color: 'text-blue-400',   bg: 'bg-blue-500/10',   border: 'border-blue-500/20' },
   { id: 'approvals',        label: 'Approval Risk Dashboard',       icon: Shield,       query: 'Which approvals are most at risk and aging?',                     color: 'text-orange-400', bg: 'bg-orange-500/10', border: 'border-orange-500/20' },
-  { id: 'stale',            label: 'Stale Work Dashboard',          icon: History,      query: 'Show all stale nodes by owner and department',                    color: 'text-dos-muted',   bg: 'bg-dos-surface2',   border: 'border-dos-border' },
+  { id: 'stale',            label: 'Stale Work Dashboard',          icon: History,      query: 'Show all stale tasks by owner and department',                    color: 'text-dos-muted',   bg: 'bg-dos-surface2',   border: 'border-dos-border' },
   { id: 'escalations',      label: 'Escalation Health Dashboard',   icon: Zap,          query: 'Show open escalations and unacknowledged items',                  color: 'text-red-400',    bg: 'bg-red-500/10',    border: 'border-red-500/20' },
   { id: 'cross_team',       label: 'Cross-Team Dependency Network', icon: Network,      query: 'Show cross-team dependencies by department',                      color: 'text-cyan-400',   bg: 'bg-cyan-500/10',   border: 'border-cyan-500/20' },
   { id: 'disputes',         label: 'Dispute Dashboard',             icon: AlertTriangle,query: 'Show all disputed assignments',                                   color: 'text-pink-400',   bg: 'bg-pink-500/10',   border: 'border-pink-500/20' },
-  { id: 'critical_path',    label: 'Critical Path Impact',          icon: GitBranch,    query: 'Show nodes by critical path impact score',                        color: 'text-emerald-400',bg: 'bg-emerald-500/10',border: 'border-emerald-500/20' },
+  { id: 'critical_path',    label: 'Critical Path Impact',          icon: GitBranch,    query: 'Show tasks by critical path impact score',                        color: 'text-emerald-400',bg: 'bg-emerald-500/10',border: 'border-emerald-500/20' },
   { id: 'graph_health',     label: 'Execution Graph Health',        icon: Activity,     query: 'What is the execution graph health score by phase?',               color: 'text-green-400',  bg: 'bg-green-500/10',  border: 'border-green-500/20',  premium: true },
   { id: 'critical_chain',   label: 'Longest Critical Chain',        icon: TrendingDown, query: 'Show the longest unresolved critical path',                       color: 'text-rose-400',   bg: 'bg-rose-500/10',   border: 'border-rose-500/20',   premium: true },
   { id: 'risk_bands',       label: 'Risk Band Distribution',        icon: PieIcon,      query: 'Show the risk band distribution across the project',              color: 'text-yellow-400', bg: 'bg-yellow-500/10', border: 'border-yellow-500/20', premium: true },
@@ -182,6 +183,7 @@ function TimelineRiskChart({ rows }) {
 
 // ── SIMULATION VIEW ────────────────────────────────────────────────────────────
 function SimulationView({ data }) {
+  const { T, Ts } = useTerminology();
   if (!data) return <EmptyChart />;
   const { source_node, affected_nodes = [], phases_impacted = [] } = data;
   return (
@@ -190,7 +192,7 @@ function SimulationView({ data }) {
         <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-3">
           <div className="flex items-center gap-2 mb-2">
             <Clock className="w-4 h-4 text-amber-400" />
-            <span className="text-sm font-medium text-amber-900">Source node slips</span>
+            <span className="text-sm font-medium text-amber-900">Source {T} slips</span>
           </div>
           <div className="text-xs text-dos-text font-medium">{source_node.title}</div>
           <div className="flex items-center gap-3 mt-1.5 text-xs text-dos-muted">
@@ -204,7 +206,7 @@ function SimulationView({ data }) {
       <div className="grid grid-cols-3 gap-2">
         <div className="bg-dos-surface2 rounded-xl p-3 text-center">
           <div className="text-2xl font-bold font-mono text-red-400">{affected_nodes.length}</div>
-          <div className="text-xs text-dos-muted mt-0.5">Affected nodes</div>
+          <div className="text-xs text-dos-muted mt-0.5">Affected {Ts}</div>
         </div>
         <div className="bg-dos-surface2 rounded-xl p-3 text-center">
           <div className="text-2xl font-bold font-mono text-amber-400">{phases_impacted.length}</div>
@@ -248,7 +250,7 @@ function ChartRenderer({ chartType, rows, title }) {
   if (['leaderboard', 'table', 'table_breakdown'].includes(chartType)) {
     const displayRows = rows;
     const cols = Object.keys(displayRows[0] || {}).filter(k =>
-      !['drill_down', 'nodes', 'node_id', 'is_summary'].includes(k) && k !== 'label'
+      !['drill_down', 'nodes', 'tasks', 'node_id', 'task_id', 'is_summary'].includes(k) && k !== 'label'
     );
     const hasStatus = displayRows.some(r => r.status);
     const hasOwner  = displayRows.some(r => r.owner);
@@ -539,7 +541,7 @@ function ChartRenderer({ chartType, rows, title }) {
               <tr key={i} className="border-b border-dos-border hover:bg-dos-border/20">
                 <td className="py-2 px-3 text-dos-text">{row.label}</td>
                 <td className="py-2 px-3 text-right font-mono text-dos-text">{row.value}</td>
-                <td className="py-2 px-3 text-right font-mono text-dos-muted">{row.count ?? row.nodes?.length ?? 1}</td>
+                <td className="py-2 px-3 text-right font-mono text-dos-muted">{row.count ?? row.tasks?.length ?? row.nodes?.length ?? 1}</td>
               </tr>
             ))}
           </tbody>
@@ -813,6 +815,7 @@ function ResultCard({ result, index, onSave, onDrill }) {
 
 // ── RESULT MODE RENDERER ──────────────────────────────────────────────────────
 function ResultModeRenderer({ result, onDrill }) {
+  const { Ts, TC } = useTerminology();
   const { result_mode, view_1, view_2 } = result;
 
   if (!view_1) return <EmptyChart />;
@@ -829,12 +832,12 @@ function ResultModeRenderer({ result, onDrill }) {
         <SimulationView data={simData} />
         {affectedRows.length > 0 && (
           <div>
-            <div className="text-xs font-medium text-dos-muted mb-2">Affected nodes ({affectedRows.length})</div>
+            <div className="text-xs font-medium text-dos-muted mb-2">Affected {Ts} ({affectedRows.length})</div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-dos-border">
-                    <th className="text-left py-2 px-3 text-dos-muted">Node</th>
+                    <th className="text-left py-2 px-3 text-dos-muted">{TC}</th>
                     <th className="text-left py-2 px-3 text-dos-muted hidden md:table-cell">Owner</th>
                     <th className="text-left py-2 px-3 text-dos-muted">Original Due</th>
                     <th className="text-left py-2 px-3 text-dos-muted">Projected Due</th>
@@ -996,6 +999,7 @@ function HighlightsWidget({ userId }) {
 
 // ── WHAT-IF PANEL ─────────────────────────────────────────────────────────────
 function WhatIfPanel({ nodes, userId }) {
+  const { T, Ts, TC } = useTerminology();
   const [selectedNode, setSelectedNode] = useState('');
   const [slipDays,     setSlipDays]     = useState(5);
   const [loading,      setLoading]      = useState(false);
@@ -1029,12 +1033,12 @@ function WhatIfPanel({ nodes, userId }) {
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs text-dos-muted mb-1.5">If this node slips…</label>
+            <label className="block text-xs text-dos-muted mb-1.5">If this {T} slips…</label>
             <select
               value={selectedNode}
               onChange={e => setSelectedNode(e.target.value)}
               className="w-full bg-dos-surface2 border border-dos-border rounded-xl px-3 py-2 text-sm text-dos-text outline-none focus:border-dos-accent/50">
-              <option value="">Select a node</option>
+              <option value="">Select a {T}</option>
               {nodes.map(n => (
                 <option key={n.id} value={n.id}>{n.title}</option>
               ))}
@@ -1069,7 +1073,7 @@ function WhatIfPanel({ nodes, userId }) {
           <div className="px-5 py-4 border-b border-dos-border">
             <div className="text-sm font-semibold text-dos-text mb-1">Simulation Results</div>
             <div className="flex gap-4 text-xs text-dos-muted">
-              <span><span className="text-red-400 font-mono">{result.total_affected}</span> nodes affected</span>
+              <span><span className="text-red-400 font-mono">{result.total_affected}</span> {Ts} affected</span>
               <span><span className="text-amber-400 font-mono">{result.phases_impacted?.length}</span> phases hit</span>
               <span>Max chain depth <span className="text-dos-accent font-mono">{result.max_depth}</span></span>
             </div>
@@ -1078,7 +1082,7 @@ function WhatIfPanel({ nodes, userId }) {
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-dos-border">
-                  <th className="text-left py-2.5 px-4 text-dos-muted">Node</th>
+                  <th className="text-left py-2.5 px-4 text-dos-muted">{TC}</th>
                   <th className="text-left py-2.5 px-4 text-dos-muted hidden md:table-cell">Owner</th>
                   <th className="text-left py-2.5 px-4 text-dos-muted">Original Due</th>
                   <th className="text-left py-2.5 px-4 text-dos-muted">Projected Due</th>
@@ -1155,8 +1159,9 @@ function SavedWidgetCard({ widget, onRerun, onDelete }) {
 // ── MAIN COMPONENT ─────────────────────────────────────────────────────────────
 export default function InsightsNarratives() {
   const { currentUserId } = useApp();
-  const { data } = useDummyData();
-  const nodes = data?.nodes ?? [];
+  const { Ts } = useTerminology();
+  const { data } = useWorkspaceData();
+  const nodes = data?.tasks ?? [];
   const currentMember = data?.team_members?.find((m) => m.id === currentUserId);
   const isTeamLeadAdmin = currentMember?.role_type === 'team_lead';
   const navigate  = useNavigate();
@@ -1181,8 +1186,8 @@ export default function InsightsNarratives() {
       .then(d => setSuggestedPrompts(d.prompts || []))
       .catch(() => {});
 
-    fetchAuthJSON(`${API}/analytics/nodes?user_id=${currentUserId}`)
-      .then(d => setWhatIfNodes(d.nodes || []))
+    fetchAuthJSON(`${API}/analytics/tasks?user_id=${currentUserId}`)
+      .then(d => setWhatIfNodes(d.tasks || d.nodes || []))
       .catch(() => {});
   }, [currentUserId]);
 
@@ -1380,7 +1385,7 @@ export default function InsightsNarratives() {
                 <BarChart2 className="w-12 h-12 text-dos-muted mx-auto mb-4" />
                 <div className="text-dos-muted">No results yet. Ask a question above.</div>
                 <div className="mt-4 flex flex-wrap justify-center gap-2">
-                  {['Show blocked nodes by team', 'Which approvals are aging?', 'Show centrality scores'].map(p => (
+                  {[`Show blocked ${Ts} by team`, 'Which approvals are aging?', 'Show centrality scores'].map(p => (
                     <button key={p} onClick={() => runQuery(p)}
                       className="text-xs bg-dos-accent/15 hover:bg-dos-accent/25 text-dos-accent border border-dos-accent/25 rounded-lg px-3 py-1.5 transition-colors">
                       {p}

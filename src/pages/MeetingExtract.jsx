@@ -2,12 +2,13 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, CheckCircle, ChevronDown, Layers } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { useDummyData, useMeetingTranscript, apiPost, API } from '../data/useDummyData';
+import { useWorkspaceData, useMeetingTranscript, apiPost, API } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
 import { usePageState } from '../data/usePageState';
 import { useApp } from '../context/AppContext';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
 import { MEETINGS_AI_MANAGERS_ROLES, readStoredAuthUser } from '../lib/workspaceRole';
+import { useTerminology } from '../hooks/useTerminology';
 import LoadingPhases from '../components/LoadingPhases';
 import LogoActionOverlay from '../components/LogoActionOverlay';
 import SmartCommitModal from '../components/SmartCommitModal';
@@ -16,6 +17,7 @@ import AssistantFab from '../components/AssistantFab';
 
 // ── Post-commit ownership confirmation ───────────────────────────────────────
 function OwnershipConfirmation({ ownership, onDone }) {
+  const { Ts } = useTerminology();
   const [accepted, setAccepted] = useState(new Set());
 
   const toggle = (id) => {
@@ -72,10 +74,10 @@ function OwnershipConfirmation({ ownership, onDone }) {
         </div>
         <div>
           <h3 className="text-sm font-bold text-dos-success">
-            {(ownership.assigned_to_you?.length || 0) + (ownership.others?.length || 0)} nodes committed to project
+            {(ownership.assigned_to_you?.length || 0) + (ownership.others?.length || 0)} {Ts} committed to project
           </h3>
           <p className="text-xs text-dos-muted mt-0.5">
-            Review ownership and confirm nodes assigned to you.
+            Review ownership and confirm {Ts} assigned to you.
           </p>
         </div>
       </div>
@@ -159,7 +161,7 @@ function ProjectSelector({ value, onChange }) {
 export default function MeetingExtract() {
   const { workspaceRole } = useWorkspacePersona();
   const canAccessMeetingsAI = MEETINGS_AI_MANAGERS_ROLES.includes(workspaceRole);
-  const { data } = useDummyData();
+  const { data } = useWorkspaceData();
   const { currentUserId, selectedProjectId, setSelectedProjectId } = useApp();
   const authUser = readStoredAuthUser();
   const actorUserId = currentUserId || authUser?.teamMemberId || authUser?.id || null;
@@ -285,7 +287,7 @@ export default function MeetingExtract() {
   const sensitivity = result?.sensitivity;
   const selectedProject = (data?.projects || []).find((p) => p.id === projectId);
   const projectName = selectedProject?.name || (data?.projects?.[0]?.name) || 'Selected Project';
-  const existingNodes = (data?.nodes || [])
+  const existingNodes = (data?.tasks || [])
     .filter((n) => n.status !== 'resolved')
     .map((n) => ({ id: n.id, title: n.title, phase: n.phase, status: n.status }));
 
@@ -331,7 +333,7 @@ export default function MeetingExtract() {
               <ProjectSelector value={selectedProjectId || ''} onChange={setSelectedProjectId} />
               {selectedProjectId && (
                 <div className="text-[10px] text-dos-muted mt-1.5">
-                  The AI will use this project's nodes, goal, and constraints to extract and classify meeting items.
+                  The AI will use this project’s tasks, goal, and constraints to extract and classify meeting items.
                 </div>
               )}
             </div>
@@ -556,7 +558,7 @@ export default function MeetingExtract() {
                                 {item.potential_duplicates.slice(0, 2).map((d, di) => (
                                   <div key={di} className="text-[11px] text-dos-muted mt-0.5">
                                     "{d.existing_title}" — {d.similarity}% match
-                                    <span className="text-dos-muted/60 ml-1">(existing graph node)</span>
+                                    <span className="text-dos-muted/60 ml-1">(existing graph task)</span>
                                   </div>
                                 ))}
                               </div>

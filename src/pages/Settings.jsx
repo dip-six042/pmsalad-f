@@ -9,22 +9,21 @@ import {
   Building2,
   Clock,
   Settings as SettingsIcon,
-  Cpu,
-  Bell,
-  Shield,
   Camera,
   Layers,
+  Lock,
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { useHealthCheck, useDummyData, BOOTSTRAP_QUERY_KEY } from '../data/useDummyData';
+import { useHealthCheck, useWorkspaceData, BOOTSTRAP_QUERY_KEY } from '../data/useWorkspaceData';
 import { useApp } from '../context/AppContext';
 import { useClockPreferences } from '../context/ClockPreferencesContext';
 import { PageHeader } from '../components/SharedComponents';
 import SettingsOrganization from '../components/settings/SettingsOrganization';
 import { ClockPreview } from '../components/ClockWidget';
 import UserAvatar from '../components/UserAvatar';
-import { fetchAuthJSON, API } from '../lib/apiClient';
+import { fetchAuthJSON, API, authUrl, notifyAuthUserUpdated } from '../lib/apiClient';
+import { persistBrandingFromAuthUser } from '../lib/branding.js';
 import { setTermPref, getTermPref } from '../hooks/useTerminology';
 
 const TIMEZONE_OPTIONS = [
@@ -245,9 +244,7 @@ function ProfilePictureSection({ currentMember, currentUserId }) {
   );
 }
 
-function DisplayPreferencesSection({
-  currentMember, currentUserId, sidebarCollapsed, setSidebarCollapsed,
-}) {
+function DisplayPreferencesSection({ currentMember, currentUserId }) {
   return (
     <div className="card">
       <div className="flex items-center gap-2 mb-4 pb-3 border-b border-dos-border">
@@ -258,19 +255,117 @@ function DisplayPreferencesSection({
         <ProfilePictureSection currentMember={currentMember} currentUserId={currentUserId} />
         <TerminologySection currentUserId={currentUserId} />
         <WorkflowTypeSection currentMember={currentMember} currentUserId={currentUserId} />
-        <div className="flex items-center justify-between py-2 border-b border-dos-border/50">
-          <span className="text-xs text-dos-muted">Collapsed sidebar</span>
-          <button
-            type="button"
-            onClick={() => setSidebarCollapsed((v) => !v)}
-            className={`w-10 h-5 rounded-full transition-all relative ${sidebarCollapsed ? 'bg-dos-accent' : 'bg-dos-surface2 border border-dos-border'}`}
-          >
-            <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all ${sidebarCollapsed ? 'left-5' : 'left-0.5'}`} />
-          </button>
-        </div>
-        <SettingRow label="Theme" value="Light" />
-        <SettingRow label="Current user id" value={currentUserId || '—'} />
       </div>
+    </div>
+  );
+}
+
+function ChangePasswordSection() {
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    setErr('');
+    setMsg('');
+    if (!currentPassword) {
+      setErr('Current password is required.');
+      return;
+    }
+    if (newPassword.length < 8) {
+      setErr('New password must be at least 8 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setErr('New passwords do not match.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const json = await fetchAuthJSON(authUrl('/auth/change-password'), {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const d = json?.data;
+      if (d?.accessToken) localStorage.setItem('dos_access_token', d.accessToken);
+      if (d?.refreshToken) localStorage.setItem('dos_refresh_token', d.refreshToken);
+      if (d?.user) {
+        localStorage.setItem('dos_user', JSON.stringify(d.user));
+        persistBrandingFromAuthUser(d.user);
+        notifyAuthUserUpdated();
+      }
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setMsg('Password updated.');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not change password');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <div className="flex items-center gap-2 mb-4 pb-3 border-b border-dos-border">
+        <Lock size={14} className="text-dos-accent" />
+        <h3 className="text-sm font-semibold">Password</h3>
+      </div>
+      <form onSubmit={submit} className="space-y-3">
+        {err && <p className="text-xs text-dos-danger">{err}</p>}
+        {msg && <p className="text-xs text-dos-success">{msg}</p>}
+        <div>
+          <label className="text-[10px] font-medium text-dos-muted uppercase tracking-wider">Current password</label>
+          <input
+            type="password"
+            autoComplete="current-password"
+            value={currentPassword}
+            onChange={(e) => {
+              setCurrentPassword(e.target.value);
+              setErr('');
+              setMsg('');
+            }}
+            className="input-field w-full text-xs mt-1"
+          />
+        </div>
+        <div>
+          <label className="text-[10px] font-medium text-dos-muted uppercase tracking-wider">New password</label>
+          <input
+            type="password"
+            autoComplete="new-password"
+            value={newPassword}
+            onChange={(e) => {
+              setNewPassword(e.target.value);
+              setErr('');
+              setMsg('');
+            }}
+            className="input-field w-full text-xs mt-1"
+            minLength={8}
+          />
+        </div>
+        <div>
+          <label className="text-[10px] font-medium text-dos-muted uppercase tracking-wider">Confirm new password</label>
+          <input
+            type="password"
+            autoComplete="new-password"
+            value={confirmPassword}
+            onChange={(e) => {
+              setConfirmPassword(e.target.value);
+              setErr('');
+              setMsg('');
+            }}
+            className="input-field w-full text-xs mt-1"
+            minLength={8}
+          />
+        </div>
+        <button type="submit" disabled={saving} className="btn-primary text-xs px-4">
+          {saving ? 'Saving…' : 'Update password'}
+        </button>
+      </form>
     </div>
   );
 }
@@ -278,10 +373,10 @@ function DisplayPreferencesSection({
 // ── OKR Weight Configuration (CEO only) ───────────────────────────────────────
 
 const WORK_IMPACT_FACTORS = [
-  { key: 'dependency_influence', label: 'Dependency Influence', desc: 'Downstream node centrality in the dependency graph' },
+  { key: 'dependency_influence', label: 'Dependency Influence', desc: 'Downstream task centrality in the dependency graph' },
   { key: 'delivery_urgency', label: 'Delivery Urgency', desc: 'Time-sensitivity relative to due date and project timeline' },
   { key: 'cross_team_leverage', label: 'Cross-Team Leverage', desc: 'Whether this work unblocks or enables other departments' },
-  { key: 'business_priority', label: 'Business Priority', desc: 'Business value tag and risk band of the work item' },
+  { key: 'business_priority', label: 'Business Priority', desc: 'Business value tag and risk band of the task' },
   { key: 'strategic_alignment', label: 'Strategic Alignment', desc: 'Linkage to individual, department, or company OKRs' },
 ];
 
@@ -507,34 +602,6 @@ function OKRWeightsSection() {
   );
 }
 
-function SystemSection({ health }) {
-  return (
-    <div className="space-y-5">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <Section icon={Cpu} title="AI Provider Status">
-          <SettingRow label="API Key configured" badge={health?.api_key_set ? 'Yes' : 'No'} badgeColor={health?.api_key_set ? 'text-dos-success' : 'text-dos-danger'} />
-          <SettingRow label="Provider order" value="OpenAI → Gemini → Anthropic" />
-          <SettingRow label="Fallback strategy" badge="Auto on 429/quota" badgeColor="text-dos-accent" />
-        </Section>
-        <Section icon={Globe} title="Application">
-          <SettingRow label="Frontend" value="React 18 / Vite / Tailwind" />
-          <SettingRow label="Backend" value="Node.js / Express" />
-          <SettingRow label="Data" value="In-memory + persist" />
-        </Section>
-        <Section icon={Shield} title="Security & Auth">
-          <SettingRow label="Authentication" badge="JWT (dev)" badgeColor="text-dos-success" />
-          <SettingRow label="Org admin" badge="Owner / Admin" badgeColor="text-dos-accent" />
-          <SettingRow label="Audit log" badge="Available" badgeColor="text-dos-success" />
-        </Section>
-        <Section icon={Bell} title="Notifications">
-          <SettingRow label="Delivery" badge="In-app" badgeColor="text-dos-warning" />
-          <SettingRow label="Email invites" badge="Resend (if configured)" badgeColor="text-dos-accent" />
-        </Section>
-      </div>
-    </div>
-  );
-}
-
 // ── Sub-settings nav ──────────────────────────────────────────────────────────
 
 const SETTINGS_TABS = [
@@ -542,7 +609,6 @@ const SETTINGS_TABS = [
   { id: 'organization', label: 'Organization', shortLabel: 'Org', icon: Building2, adminOnly: true },
   { id: 'integrations', label: 'Integrations', shortLabel: 'Apps', icon: Puzzle, adminOnly: true },
   { id: 'okr', label: 'OKR weights', shortLabel: 'OKR', icon: Target, adminOnly: true },
-  { id: 'system', label: 'System & AI', shortLabel: 'System', icon: Cpu, adminOnly: true },
 ];
 
 function SettingsSubNav({ activeTab, visibleTabs, onSelect }) {
@@ -625,15 +691,15 @@ function IntegrationsSection({ slackConnected, setSlackConnected }) {
             </div>
           </div>
           <p className="text-[11px] text-dos-muted leading-relaxed">
-            Connect your Slack workspace. DependencyOS will read project-linked channels and infer sub-tasks, surfacing progress signals inside the expanded view of nodes under the wiki brief.
+            Connect your Slack workspace. DependencyOS will read project-linked channels and infer sub-tasks, surfacing progress signals inside the expanded task view under the wiki brief.
           </p>
           <div className="space-y-1.5 text-[10px] text-dos-muted">
             {[
               'Reads only channels and DMs you explicitly authorize',
               'Infers sub-tasks and open questions from project conversations',
-              'Surfaces progress signals inside expanded node views',
+              'Surfaces progress signals inside expanded task views',
               'Never stores raw message content — only structured, inferred signals',
-              'Requires your approval before updating any node status',
+              'Requires your approval before updating any task status',
               'All inferred items are labelled "From Slack" with a confidence score',
             ].map((f, i) => (
               <div key={i} className="flex items-start gap-1.5">
@@ -676,7 +742,7 @@ function IntegrationsSection({ slackConnected, setSlackConnected }) {
               <div className="text-[10px] text-dos-muted">PR & issue sync</div>
             </div>
           </div>
-          <p className="text-[11px] text-dos-muted">Link PRs and issues to dependency nodes. Coming soon.</p>
+          <p className="text-[11px] text-dos-muted">Link PRs and issues to dependency tasks. Coming soon.</p>
           <div className="text-[10px] text-dos-muted text-center">Coming soon</div>
         </div>
       </div>
@@ -746,13 +812,11 @@ function ClockPreferencesSection({ prefs, setPrefs, health }) {
 
 export default function Settings() {
   const { data: health } = useHealthCheck();
-  const { data } = useDummyData();
+  const { data } = useWorkspaceData();
   const {
     currentUserId,
     slackConnected,
     setSlackConnected,
-    sidebarCollapsed,
-    setSidebarCollapsed,
   } = useApp();
   const { prefs, setPrefs } = useClockPreferences();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -784,7 +848,7 @@ export default function Settings() {
     <div className="min-h-screen bg-dos-bg w-full max-w-none min-w-0">
       <PageHeader
         title="Settings"
-        subtitle={isSuperAdmin ? 'Preferences, organization, integrations, OKR weights, and system status' : 'Display preferences and clock'}
+        subtitle={isSuperAdmin ? 'Preferences, organization, integrations, and OKR weights' : 'Display preferences and clock'}
       />
 
       <div className="p-6 lg:p-8 w-full max-w-6xl min-w-0">
@@ -797,9 +861,8 @@ export default function Settings() {
                 <DisplayPreferencesSection
                   currentMember={currentMember}
                   currentUserId={currentUserId}
-                  sidebarCollapsed={sidebarCollapsed}
-                  setSidebarCollapsed={setSidebarCollapsed}
                 />
+                <ChangePasswordSection />
                 <ClockPreferencesSection prefs={prefs} setPrefs={setPrefs} health={health} />
               </div>
             )}
@@ -811,8 +874,6 @@ export default function Settings() {
             )}
 
             {isSuperAdmin && activeTab === 'okr' && <OKRWeightsSection />}
-
-            {isSuperAdmin && activeTab === 'system' && <SystemSection health={health} />}
           </div>
         </div>
       </div>

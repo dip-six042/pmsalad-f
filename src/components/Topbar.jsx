@@ -1,7 +1,7 @@
 import React from 'react';
 import { Search, Bell } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { useDummyData } from '../data/useDummyData';
+import { useWorkspaceData } from '../data/useWorkspaceData';
 import { useLocation } from 'react-router-dom';
 
 const ROUTE_LABELS = {
@@ -46,7 +46,7 @@ function NotificationBellButton({ currentUserId, notifications, onOpen }) {
 
 export default function Topbar() {
   const { currentUserId, togglePalette, openNotificationsModal } = useApp();
-  const { data } = useDummyData();
+  const { data } = useWorkspaceData();
   const location = useLocation();
   const notifications = data?.notifications || [];
   const companyName = data?.org?.name || 'Pmsalad';

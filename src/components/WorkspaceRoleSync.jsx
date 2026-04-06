@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useApp } from '../context/AppContext';
-import { useBootstrapData } from '../data/useDummyData';
+import { useBootstrapData } from '../data/useWorkspaceData';
 import { readStoredAuthUser } from '../lib/workspaceRole';
 
 /**

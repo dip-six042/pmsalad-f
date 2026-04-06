@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { API, fetchAuthJSON, getAccessToken, getEffectiveTenantSlug } from '../lib/apiClient';
 import { useApp } from '../context/AppContext';
+import { BOOTSTRAP_QUERY_KEY } from '../lib/queryConstants';
 
-/** Prefix for GET /api/data — invalidate with `['bootstrap']` after mutations so UI refetches. */
-export const BOOTSTRAP_QUERY_KEY = 'bootstrap';
+export { BOOTSTRAP_QUERY_KEY };
 
 /**
  * Tenant-scoped bootstrap payload.
@@ -22,8 +22,8 @@ export function useBootstrapData() {
   });
 }
 
-/** @deprecated alias kept for existing imports */
-export function useDummyData() {
+/** Workspace bootstrap (same query as useBootstrapData; preferred name for app pages). */
+export function useWorkspaceData() {
   return useBootstrapData();
 }
 

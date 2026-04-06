@@ -13,7 +13,7 @@ import {
   Calendar, User, Trash2, Edit2, X, Check, BarChart2, AlertTriangle,
   CheckCircle, Clock, Link2, ExternalLink, RefreshCw,
 } from 'lucide-react';
-import { useDummyData, BOOTSTRAP_QUERY_KEY } from '../data/useDummyData';
+import { useWorkspaceData, BOOTSTRAP_QUERY_KEY } from '../data/useWorkspaceData';
 import { fetchAuthJSON, API } from '../lib/apiClient';
 import { useApp } from '../context/AppContext';
 import UserAvatar from '../components/UserAvatar';
@@ -423,11 +423,11 @@ function GanttTimeline({ planId }) {
 export default function QuarterlyPlan() {
   const { currentUser } = useApp();
   const qc = useQueryClient();
-  const { data: bootstrap } = useDummyData();
+  const { data: bootstrap } = useWorkspaceData();
 
   const members = bootstrap?.team_members || [];
   const projects = bootstrap?.projects || [];
-  const allNodes = bootstrap?.nodes || [];
+  const allNodes = bootstrap?.tasks || [];
   const allPlans = bootstrap?.quarterly_plans || [];
 
   const [activePlanId, setActivePlanId] = useState(null);

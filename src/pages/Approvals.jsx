@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { Clock, CheckCircle, XCircle, ChevronDown, ChevronUp, FileText, RotateCcw, Filter } from 'lucide-react';
-import { useDummyData, API } from '../data/useDummyData';
+import { useWorkspaceData, API } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
 import { useApp } from '../context/AppContext';
 import { PageHeader } from '../components/SharedComponents';
@@ -237,7 +237,7 @@ function ApprovalCard({ node, members, currentUserId, workspaceRole, onDecision,
     setBrandedWait(status === 'resolved' ? 'Approving completion…' : 'Updating task…');
     setCompletionBusy(status === 'resolved' ? 'approve' : 'back');
     try {
-      await fetchAuthJSON(`${API}/nodes/${node.id}`, {
+      await fetchAuthJSON(`${API}/tasks/${node.id}`, {
         method: 'PATCH',
         body: JSON.stringify({ status, user_id: currentUserId }),
       });
@@ -450,11 +450,11 @@ function ApprovalCard({ node, members, currentUserId, workspaceRole, onDecision,
 }
 
 export default function Approvals() {
-  const { data, refetch } = useDummyData();
+  const { data, refetch } = useWorkspaceData();
   const { currentUserId } = useApp();
   const { workspaceRole } = useWorkspacePersona();
   const [searchParams] = useSearchParams();
-  const focusNodeId = searchParams.get('node');
+  const focusNodeId = searchParams.get('task') || searchParams.get('node');
   const [viewScope, setViewScope] = useWorkspaceViewScope();
   const { canBroadenScope, broadScopeTarget } = useLeadershipCapabilities();
   const [tab, setTab] = useState('pending');
@@ -478,13 +478,13 @@ export default function Approvals() {
   // Scope nodes to the current user's visible projects
   const visibleProjectIds = useMemo(() => new Set(projects.map((p) => p.id)), [projects]);
   const nodes = useMemo(() => {
-    const all = data?.nodes || [];
+    const all = data?.tasks || [];
     return all.filter((n) => {
       const pid = getNodeProjectId(n);
       return pid && visibleProjectIds.has(pid);
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data?.nodes, visibleProjectIds, nodeProjectMap]);
+  }, [data?.tasks, visibleProjectIds, nodeProjectMap]);
 
   const gateLikeNodes = useMemo(
     () =>
@@ -611,7 +611,7 @@ export default function Approvals() {
   const pending = projectFilter === 'all' ? pendingAll : pendingAll.filter(n => getNodeProjectId(n) === projectFilter);
   const decided = projectFilter === 'all' ? decidedAll : decidedAll.filter(n => getNodeProjectId(n) === projectFilter);
 
-  // Deep-link ?node= from notifications — pick tab / project once lists contain the node
+  // Deep-link ?task= (or legacy ?node=) from notifications
   useEffect(() => {
     if (!focusNodeId) {
       deepLinkAppliedRef.current = null;

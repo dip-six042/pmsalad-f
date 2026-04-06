@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
-import { authUrl, notifyAuthUserUpdated } from '../lib/apiClient';
+import { authUrl, notifyAuthUserUpdated, setTenantSlug } from '../lib/apiClient';
+import { persistBrandingFromAuthUser } from '../lib/branding.js';
 import LogoActionOverlay from '../components/LogoActionOverlay';
 
 const HERO_SRC = `${import.meta.env.BASE_URL}Gemini_Generated_Image_9icr8n9icr8n9icr.png`;
@@ -48,6 +49,14 @@ const inputClass =
 const btnPrimaryClass =
   'w-full rounded-[12px] bg-[#4D6483] py-3 text-[15px] font-semibold text-white shadow-md shadow-[#4D6483]/20 transition hover:bg-[#3d546f] disabled:cursor-not-allowed disabled:opacity-50';
 
+const SLATE = '#4D6483';
+
+const DESKTOP_BLUE_D =
+  'M 55 0 C 68 75 54 75 58 115 C 68 165 48 225 58 200 L 100 200 L 100 0 Z';
+
+const MOBILE_BLUE_D =
+  'M 14 100 L 100 100 L 100 50 C 93 44 76 56 61 50 C 52 44 32 56 14 50 Z';
+
 const errorClass =
   'rounded-[12px] border border-red-200 bg-red-50 px-3 py-2.5 text-center text-xs text-red-700';
 
@@ -67,6 +76,13 @@ export default function Signup() {
     setLoading(true);
     setError('');
 
+    const dept = team.trim();
+    if (!dept) {
+      setError('Please select a department.');
+      setLoading(false);
+      return;
+    }
+
     try {
       const res = await fetch(authUrl('/auth/register'), {
         method: 'POST',
@@ -76,7 +92,7 @@ export default function Signup() {
           password,
           fullName,
           roleTitle: roleTitle || undefined,
-          team: team || undefined,
+          team: dept,
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -90,11 +106,15 @@ export default function Signup() {
         localStorage.setItem('dos_refresh_token', data.refreshToken);
         if (data.user) {
           localStorage.setItem('dos_user', JSON.stringify(data.user));
+          persistBrandingFromAuthUser(data.user);
+          if (data.user.companySlug) {
+            setTenantSlug(data.user.companySlug);
+          }
           notifyAuthUserUpdated();
         }
       }
 
-      navigate('/onboarding');
+      navigate('/', { replace: true });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Signup failed';
       setError(msg);
@@ -107,18 +127,41 @@ export default function Signup() {
     <div className="relative min-h-screen overflow-hidden bg-gradient-to-br from-[#eefaf6] via-[#E0F7F1] to-[#d4f0ea]">
       <LogoActionOverlay open={loading} message="Creating your account…" />
 
-      <div
-        className="pointer-events-none absolute -bottom-32 -right-24 h-72 w-72 rounded-full bg-[#4D6483]/25 blur-2xl lg:hidden"
+      {/* Solid slate only — mint comes from page bg; curve is a clean edge (gradients caused a white haze). */}
+      <svg
+        className="pointer-events-none absolute inset-0 z-0 h-full w-full lg:hidden"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
         aria-hidden
-      />
-      <div
-        className="pointer-events-none absolute -right-[8%] top-1/2 hidden h-[125%] w-[min(80vw,970px)] -translate-y-1/2 rounded-full bg-[#4D6483] lg:block"
-        style={{ minHeight: '680px' }}
+      >
+        <g transform="translate(2.5 0)">
+          <path
+            d={MOBILE_BLUE_D}
+            fill={SLATE}
+            stroke="none"
+            shapeRendering="geometricPrecision"
+          />
+        </g>
+      </svg>
+      <svg
+        className="pointer-events-none absolute inset-0 z-0 hidden h-full w-full lg:block"
+        viewBox="0 0 100 200"
+        preserveAspectRatio="none"
         aria-hidden
-      />
+      >
+        <g transform="translate(2.5 0)">
+          <path
+            d={DESKTOP_BLUE_D}
+            fill={SLATE}
+            stroke="none"
+            shapeRendering="geometricPrecision"
+          />
+        </g>
+      </svg>
 
       <div className="relative z-[1] flex min-h-screen flex-col lg:flex-row">
-        <div className="flex flex-1 flex-col items-center justify-center px-4 pt-8 pb-6 lg:max-w-[65%] lg:px-6 lg:py-10 lg:pb-12">
+        {/* Left: hero — mint column */}
+        <div className="relative z-[1] flex min-h-0 flex-1 flex-col items-center justify-center px-4 pt-8 pb-6 lg:w-1/2 lg:max-w-none lg:flex-none lg:px-6 lg:py-10 lg:pb-12">
           <img
             src={HERO_SRC}
             alt=""
@@ -126,8 +169,9 @@ export default function Signup() {
           />
         </div>
 
-        <div className="flex flex-1 flex-col items-center justify-center px-5 pb-10 pt-2 lg:items-start lg:justify-center lg:pl-16 lg:pr-6 lg:pb-12 lg:pt-12 xl:pl-20 xl:translate-x-14 2xl:translate-x-40">
-          <div className="relative w-full max-w-[460px] overflow-hidden rounded-2xl border border-[#bfe5d2]/70 bg-[#e9f8f1]/55 px-6 pb-8 pt-7 shadow-[0_18px_48px_rgb(102_187_153/0.22)] backdrop-blur-xl ring-1 ring-[#e8f8f0]/90 sm:max-w-[520px] sm:px-8 lg:max-h-[min(92vh,860px)] lg:overflow-y-auto">
+        {/* Right: card — sits on blue column */}
+        <div className="relative z-[1] flex min-h-0 flex-1 flex-col items-center justify-center px-5 pb-10 pt-2 lg:w-1/2 lg:flex-none lg:translate-x-20 lg:items-center lg:justify-center lg:px-8 lg:pb-12 lg:pt-12">
+          <div className="relative w-full max-w-[460px] overflow-hidden rounded-2xl border border-[#bfe5d2]/70 bg-[#e9f8f1]/55 px-6 pb-8 pt-7 shadow-[0_18px_48px_rgb(102_187_153/0.22)] backdrop-blur-xl ring-1 ring-[#e8f8f0]/90 sm:max-w-[520px] sm:px-8">
             <div
               className="pointer-events-none absolute inset-0"
               style={{
@@ -213,10 +257,18 @@ export default function Signup() {
 
               <div className="space-y-1.5">
                 <label htmlFor="signup-team" className="text-xs font-medium text-[#374151]">
-                  Department (optional)
+                  Department
                 </label>
-                <select id="signup-team" value={team} onChange={(e) => setTeam(e.target.value)} className={inputClass}>
-                  <option value="">Select department</option>
+                <select
+                  id="signup-team"
+                  required
+                  value={team}
+                  onChange={(e) => setTeam(e.target.value)}
+                  className={inputClass}
+                >
+                  <option value="" disabled>
+                    Select department
+                  </option>
                   {DEPARTMENTS.map((d) => (
                     <option key={d} value={d}>
                       {d}

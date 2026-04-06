@@ -5,7 +5,7 @@ import React, { useState } from 'react';
 import { X, FileText, Sparkles } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { fetchAuthJSON, API } from '../lib/apiClient';
-import { BOOTSTRAP_QUERY_KEY } from '../data/useDummyData';
+import { BOOTSTRAP_QUERY_KEY } from '../data/useWorkspaceData';
 
 export const WIKI_SECTION_LABELS = {
   summary: 'Summary',
@@ -51,7 +51,7 @@ export default function WikiDraftModal({ node, meetings, onClose, onSaved }) {
       });
       const draft = res.wiki || res;
       setWiki(draft);
-      await fetchAuthJSON(`${API}/nodes/${node.id}`, {
+      await fetchAuthJSON(`${API}/tasks/${node.id}`, {
         method: 'PATCH',
         body: JSON.stringify({ wiki_content: draft }),
       });

@@ -1,7 +1,14 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
-import { authUrl, setTenantSlug, notifyAuthUserUpdated } from '../lib/apiClient';
+import {
+  authUrl,
+  setTenantSlug,
+  notifyAuthUserUpdated,
+  fetchAuthJSON,
+  getAccessToken,
+} from '../lib/apiClient';
+import { persistBrandingFromAuthUser } from '../lib/branding.js';
 import LogoActionOverlay from '../components/LogoActionOverlay';
 
 const HERO_SRC = `${import.meta.env.BASE_URL}Gemini_Generated_Image_9icr8n9icr8n9icr.png`;
@@ -32,6 +39,16 @@ const inputClass =
 const btnPrimaryClass =
   'w-full rounded-[12px] bg-[#4D6483] py-3 text-[15px] font-semibold text-white shadow-md shadow-[#4D6483]/20 transition hover:bg-[#3d546f] disabled:cursor-not-allowed disabled:opacity-50';
 
+const SLATE = '#4D6483';
+
+/** Right panel: solid slate; S-curve boundary (nudged right again, small step). */
+const DESKTOP_BLUE_D =
+  'M 55 0 C 68 75 54 75 58 115 C 68 165 48 225 58 200 L 100 200 L 100 0 Z';
+
+/** Bottom panel; wave nudged right on small screens. */
+const MOBILE_BLUE_D =
+  'M 14 100 L 100 100 L 100 50 C 93 44 76 56 61 50 C 52 44 32 56 14 50 Z';
+
 export default function Login() {
   const [step, setStep] = useState('email'); // 'email' | 'password'
   const [email, setEmail] = useState('');
@@ -39,8 +56,33 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [mustChangePassword, setMustChangePassword] = useState(false);
+  const [modalCurrentPassword, setModalCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [pwChangeLoading, setPwChangeLoading] = useState(false);
   const navigate = useNavigate();
   const emailInputRef = useRef(null);
+
+  useEffect(() => {
+    const token = getAccessToken();
+    if (!token) return;
+    try {
+      const raw = localStorage.getItem('dos_user');
+      if (!raw) return;
+      const u = JSON.parse(raw);
+      if (u?.mustChangePassword) {
+        setEmail(String(u.email || '').trim());
+        setStep('password');
+        setMustChangePassword(true);
+        setModalCurrentPassword('');
+        setNewPassword('');
+        setConfirmNewPassword('');
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
 
   function handleContinueEmail(e) {
     e.preventDefault();
@@ -95,50 +137,181 @@ export default function Login() {
       }
 
       const { data } = json;
-      if (data?.accessToken && data?.refreshToken) {
-        localStorage.setItem('dos_access_token', data.accessToken);
-        localStorage.setItem('dos_refresh_token', data.refreshToken);
-        if (data.user) {
-          localStorage.setItem('dos_user', JSON.stringify(data.user));
-          if (data.user.companySlug) {
-            setTenantSlug(data.user.companySlug);
-          }
-          notifyAuthUserUpdated();
-        }
+      if (!data?.accessToken || !data?.refreshToken) {
+        setError('Sign-in didn’t quite land—please try again.');
+        return;
       }
 
-      const completed = data?.user?.onboardingCompletedAt;
-      if (!completed) {
-        navigate('/onboarding');
-      } else {
-        navigate('/');
+      localStorage.setItem('dos_access_token', data.accessToken);
+      localStorage.setItem('dos_refresh_token', data.refreshToken);
+      if (data.user) {
+        localStorage.setItem('dos_user', JSON.stringify(data.user));
+        persistBrandingFromAuthUser(data.user);
+        if (data.user.companySlug) {
+          setTenantSlug(data.user.companySlug);
+        }
+        notifyAuthUserUpdated();
       }
+
+      if (data.user?.mustChangePassword) {
+        setModalCurrentPassword(password);
+        setMustChangePassword(true);
+        setNewPassword('');
+        setConfirmNewPassword('');
+        return;
+      }
+
+      navigate('/', { replace: true });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Login failed';
+      const raw = err instanceof Error ? err.message : String(err);
+      const msg =
+        raw === 'Failed to fetch' || raw.includes('NetworkError')
+          ? 'We couldn’t reach your workspace—check your connection, then try again.'
+          : raw || 'Login failed';
       setError(msg);
     } finally {
       setLoading(false);
     }
   }
 
+  async function handleForcedPasswordChange(e) {
+    e.preventDefault();
+    setError('');
+    if (!modalCurrentPassword) {
+      setError('Enter your current password (the temporary one from your admin).');
+      return;
+    }
+    if (newPassword.length < 8) {
+      setError('New password must be at least 8 characters.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setError('New passwords do not match.');
+      return;
+    }
+    setPwChangeLoading(true);
+    try {
+      const json = await fetchAuthJSON(authUrl('/auth/change-password'), {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword: modalCurrentPassword, newPassword }),
+      });
+      const d = json?.data;
+      if (d?.accessToken) localStorage.setItem('dos_access_token', d.accessToken);
+      if (d?.refreshToken) localStorage.setItem('dos_refresh_token', d.refreshToken);
+      if (d?.user) {
+        localStorage.setItem('dos_user', JSON.stringify(d.user));
+        persistBrandingFromAuthUser(d.user);
+        notifyAuthUserUpdated();
+      }
+      setMustChangePassword(false);
+      setModalCurrentPassword('');
+      setPassword('');
+      navigate('/', { replace: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update password');
+    } finally {
+      setPwChangeLoading(false);
+    }
+  }
+
   return (
     <div className="relative min-h-screen overflow-hidden bg-gradient-to-br from-[#eefaf6] via-[#E0F7F1] to-[#d4f0ea]">
-      <LogoActionOverlay open={loading} message="Signing in…" />
+      <LogoActionOverlay open={loading || pwChangeLoading} message={pwChangeLoading ? 'Updating password…' : 'Signing in…'} />
 
-      {/* Slate curve — desktop: behind right column; mobile: soft corner accent */}
-      <div
-        className="pointer-events-none absolute -bottom-32 -right-24 h-72 w-72 rounded-full bg-[#4D6483]/25 blur-2xl lg:hidden"
+      {mustChangePassword && (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/45 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pw-change-title"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[#dce2ee] bg-white p-6 shadow-xl">
+            <h2 id="pw-change-title" className="text-base font-bold text-[#1a1f2e]">
+              Set a new password
+            </h2>
+            <p className="text-[13px] text-[#64748b] mt-1.5 leading-relaxed">
+              Your admin shared a temporary password. Enter it below and choose a new one before continuing.
+            </p>
+            {error && <p className="text-xs text-red-600 mt-3">{error}</p>}
+            <form onSubmit={handleForcedPasswordChange} className="mt-4 space-y-3">
+              <div>
+                <label className="block text-[11px] font-medium text-[#64748b] mb-1">Current password</label>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={modalCurrentPassword}
+                  onChange={(e) => setModalCurrentPassword(e.target.value)}
+                  className={inputClass}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-[#64748b] mb-1">New password</label>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className={inputClass}
+                  minLength={8}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-[#64748b] mb-1">Confirm new password</label>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmNewPassword}
+                  onChange={(e) => setConfirmNewPassword(e.target.value)}
+                  className={inputClass}
+                  minLength={8}
+                  required
+                />
+              </div>
+              <button type="submit" className={btnPrimaryClass} disabled={pwChangeLoading}>
+                Continue
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Solid slate only — mint comes from page bg; curve is a clean edge (gradients caused a white haze). */}
+      <svg
+        className="pointer-events-none absolute inset-0 z-0 h-full w-full lg:hidden"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
         aria-hidden
-      />
-      <div
-        className="pointer-events-none absolute -right-[8%] top-1/2 hidden h-[125%] w-[min(80vw,950px)] -translate-y-1/2 rounded-full bg-[#4D6483] lg:block"
-        style={{ minHeight: '680px' }}
+      >
+        <g transform="translate(2.5 0)">
+          <path
+            d={MOBILE_BLUE_D}
+            fill={SLATE}
+            stroke="none"
+            shapeRendering="geometricPrecision"
+          />
+        </g>
+      </svg>
+      <svg
+        className="pointer-events-none absolute inset-0 z-0 hidden h-full w-full lg:block"
+        viewBox="0 0 100 200"
+        preserveAspectRatio="none"
         aria-hidden
-      />
+      >
+        <g transform="translate(2.5 0)">
+          <path
+            d={DESKTOP_BLUE_D}
+            fill={SLATE}
+            stroke="none"
+            shapeRendering="geometricPrecision"
+          />
+        </g>
+      </svg>
 
       <div className="relative z-[1] flex min-h-screen flex-col lg:flex-row">
-        {/* Left: hero art */}
-        <div className="flex flex-1 flex-col items-center justify-center px-4 pt-8 pb-6 lg:max-w-[65%] lg:px-6 lg:py-10 lg:pb-12">
+        {/* Left: hero — mint column */}
+        <div className="relative z-[1] flex min-h-0 flex-1 flex-col items-center justify-center px-4 pt-8 pb-6 lg:w-1/2 lg:max-w-none lg:flex-none lg:px-6 lg:py-10 lg:pb-12">
           <img
             src={HERO_SRC}
             alt=""
@@ -146,8 +319,8 @@ export default function Login() {
           />
         </div>
 
-        {/* Right: card */}
-        <div className="flex flex-1 flex-col items-center justify-center px-5 pb-10 pt-2 lg:items-start lg:justify-center lg:pl-16 lg:pr-6 lg:pb-12 lg:pt-12 xl:pl-20 xl:translate-x-14 2xl:translate-x-40">
+        {/* Right: card — sits on blue column */}
+        <div className="relative z-[1] flex min-h-0 flex-1 flex-col items-center justify-center px-5 pb-10 pt-2 lg:w-1/2 lg:flex-none lg:translate-x-20 lg:items-center lg:justify-center lg:px-8 lg:pb-12 lg:pt-12">
           <div className="relative w-full max-w-[460px] overflow-hidden rounded-2xl border border-[#bfe5d2]/70 bg-[#e9f8f1]/55 px-6 pb-8 pt-7 shadow-[0_18px_48px_rgb(102_187_153/0.22)] backdrop-blur-xl ring-1 ring-[#e8f8f0]/90 sm:max-w-[520px] sm:px-8">
             <div
               className="pointer-events-none absolute inset-0"
@@ -181,7 +354,7 @@ export default function Login() {
                     type="email"
                     autoComplete="email"
                     required
-                    placeholder="Email your address"
+                    placeholder="you@company.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     className={inputClass}
@@ -247,7 +420,7 @@ export default function Login() {
                 </div>
 
                 <button type="submit" disabled={loading} className={btnPrimaryClass}>
-                  {loading ? 'Signing in…' : 'Dev Login'}
+                  {loading ? 'Signing in…' : 'Sign in'}
                 </button>
 
                 <p className="text-center">

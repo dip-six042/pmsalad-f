@@ -1,5 +1,5 @@
 // ============================================================================
-// NodeDrawer — Expanded node detail panel
+// TaskDrawer — Expanded task detail panel
 // Tabs: Overview | History | Connections
 // Inline owner editing, duplicate detection, wiki content, source meeting
 // ============================================================================
@@ -10,7 +10,7 @@ import {
   AlertCircle, Mail, ChevronDown, MessageSquare, Link2, Plus,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { useDummyData, API, BOOTSTRAP_QUERY_KEY } from '../data/useDummyData';
+import { useWorkspaceData, API, BOOTSTRAP_QUERY_KEY } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
@@ -20,6 +20,7 @@ import { useTerminology } from '../hooks/useTerminology';
 import UserAvatar from './UserAvatar';
 import LinkedKeyResultsBlock from './LinkedKeyResultsBlock';
 import WikiDraftModal, { hasWikiContent } from './WikiDraftModal';
+import DestructiveConfirmDialog from './DestructiveConfirmDialog';
 
 // ── Status config ─────────────────────────────────────────────────────────────
 const STATUS_CONFIG = {
@@ -645,54 +646,15 @@ function ConnectionsTab({ node, allNodes, openDrawer }) {
   );
 }
 
-// ── Delete confirmation modal ─────────────────────────────────────────────────
-function DeleteConfirmModal({ nodeTitle, onConfirm, onCancel, deleting }) {
-  const { T } = useTerminology();
-  return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 backdrop-blur-sm">
-      <div className="bg-dos-surface border border-dos-danger/40 rounded-xl p-6 w-80 shadow-2xl space-y-4">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-full bg-dos-danger/15 flex items-center justify-center shrink-0">
-            <Trash2 size={16} className="text-dos-danger" />
-          </div>
-          <div>
-            <div className="text-sm font-bold text-dos-text">Delete {T}?</div>
-            <div className="text-[11px] text-dos-muted mt-0.5">This cannot be undone.</div>
-          </div>
-        </div>
-        <div className="bg-dos-surface2 rounded-lg px-3 py-2 text-xs text-dos-text border border-dos-border truncate">
-          {nodeTitle}
-        </div>
-        <div className="flex gap-2">
-          <button
-            onClick={onConfirm}
-            disabled={deleting}
-            className="flex-1 px-3 py-2 rounded-lg bg-dos-danger text-white text-xs font-medium hover:bg-dos-danger/80 disabled:opacity-50 transition-all"
-          >
-            {deleting ? 'Deleting…' : 'Yes, delete'}
-          </button>
-          <button
-            onClick={onCancel}
-            disabled={deleting}
-            className="flex-1 px-3 py-2 rounded-lg bg-dos-surface2 border border-dos-border text-dos-text text-xs font-medium hover:border-dos-muted transition-all"
-          >
-            Cancel
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // ── Main drawer ───────────────────────────────────────────────────────────────
-export default function NodeDrawer() {
+export default function TaskDrawer() {
   const { drawerNodeId, currentUserId, openDrawer, closeDrawer, resolveOwner, setOwnerOverride } = useApp();
   const { workspaceRole } = useWorkspacePersona();
   const { T, TC } = useTerminology();
   const canApprove = workspaceRole === WORKSPACE_ROLE.HEAD_OF_DEPARTMENT || ORG_FULL_ACCESS_ROLES.includes(workspaceRole);
   /** Dept heads monitor the graph; they approve via Approvals / map panel, not by editing nodes here. */
   const hodViewOnly = workspaceRole === WORKSPACE_ROLE.HEAD_OF_DEPARTMENT;
-  const { data } = useDummyData();
+  const { data } = useWorkspaceData();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('overview');
@@ -708,8 +670,8 @@ export default function NodeDrawer() {
   const [showWikiModal, setShowWikiModal] = useState(false);
   const statusMenuRef = useRef(null);
 
-  const node = drawerNodeId ? (data?.nodes || []).find((n) => n.id === drawerNodeId) : null;
-  const allNodes = data?.nodes || [];
+  const node = drawerNodeId ? (data?.tasks || []).find((n) => n.id === drawerNodeId) : null;
+  const allNodes = data?.tasks || [];
   const members = data?.team_members || [];
   const meetings = data?.meetings || [];
   const projects = data?.projects || [];
@@ -717,7 +679,7 @@ export default function NodeDrawer() {
 
   async function patchNodeKR(fields) {
     if (!node?.id) return;
-    await fetchAuthJSON(`${API}/nodes/${node.id}`, {
+    await fetchAuthJSON(`${API}/tasks/${node.id}`, {
       method: 'PATCH',
       body: JSON.stringify(fields),
     });
@@ -727,7 +689,7 @@ export default function NodeDrawer() {
 
   async function patchNodeDescription(description) {
     if (!node?.id) return;
-    await fetchAuthJSON(`${API}/nodes/${node.id}`, {
+    await fetchAuthJSON(`${API}/tasks/${node.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ description }),
     });
@@ -780,7 +742,7 @@ export default function NodeDrawer() {
   // Load nudge count from backend when node opens
   useEffect(() => {
     if (!drawerNodeId || !currentUserId) return;
-    fetchAuthJSON(`${API}/nodes/${drawerNodeId}/nudge-status?user_id=${currentUserId}`)
+    fetchAuthJSON(`${API}/tasks/${drawerNodeId}/nudge-status?user_id=${currentUserId}`)
       .then((d) => {
         setNudgeCount(d.nudge_count || 0);
         setEscalationRequired(!!d.escalation_required);
@@ -801,7 +763,7 @@ export default function NodeDrawer() {
     if (!nudgeOwnerId || nudging || nudgeSent) return;
     setNudging(true);
     try {
-      const result = await fetchAuthJSON(`${API}/nodes/${node.id}/nudge`, {
+      const result = await fetchAuthJSON(`${API}/tasks/${node.id}/nudge`, {
         method: 'POST',
         body: JSON.stringify({ from_user_id: currentUserId, test_mode: true }),
       });
@@ -822,15 +784,17 @@ export default function NodeDrawer() {
   }
 
   function handleEscalate() {
-    const prefill = escalationPrefill || { node_id: node.id };
-    const targetId = prefill.node_id || node.id;
+    const prefill = escalationPrefill
+      ? { ...escalationPrefill, task_id: escalationPrefill.task_id || escalationPrefill.node_id }
+      : { task_id: node.id };
+    const targetId = prefill.task_id || prefill.node_id || node.id;
     try {
-      localStorage.setItem('dos:escalation_node', JSON.stringify(targetId));
+      localStorage.setItem('dos:escalation_task', JSON.stringify(targetId));
     } catch {
       /* ignore */
     }
     closeDrawer();
-    navigate('/workflow/escalations', { state: { prefill } });
+    navigate('/workflow/escalations', { state: { prefill: { task_id: targetId } } });
   }
 
   async function handleStatusChange(newStatus) {
@@ -840,7 +804,7 @@ export default function NodeDrawer() {
     setStatusMenuOpen(false);
     setUpdatingStatus(true);
     try {
-      await fetchAuthJSON(`${API}/nodes/${node.id}`, {
+      await fetchAuthJSON(`${API}/tasks/${node.id}`, {
         method: 'PATCH',
         body: JSON.stringify({ status: effectiveStatus }),
       });
@@ -856,7 +820,7 @@ export default function NodeDrawer() {
     if (!node) return;
     setDeleting(true);
     try {
-      await fetchAuthJSON(`${API}/nodes/${node.id}`, { method: 'DELETE' });
+      await fetchAuthJSON(`${API}/tasks/${node.id}`, { method: 'DELETE' });
       await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
       queryClient.invalidateQueries({ queryKey: ['projects'] });
       closeDrawer();
@@ -1048,7 +1012,7 @@ export default function NodeDrawer() {
                 escalationRequired ? (
                   <button
                     onClick={handleEscalate}
-                    title="Nudged twice — escalate this node"
+                    title={`Nudged twice — escalate this ${T}`}
                     className="w-8 h-8 flex items-center justify-center rounded-lg border transition-all shrink-0 bg-dos-danger/10 border-dos-danger/40 text-dos-danger hover:bg-dos-danger/20 animate-pulse"
                   >
                     <Mail size={13} />
@@ -1071,7 +1035,7 @@ export default function NodeDrawer() {
               {!hodViewOnly && (
                 <button
                   onClick={() => setShowDeleteConfirm(true)}
-                  title="Delete this node"
+                    title={`Delete this ${T}`}
                   className="w-8 h-8 flex items-center justify-center rounded-lg bg-dos-surface2 border border-dos-border text-dos-muted hover:text-dos-danger hover:border-dos-danger/40 transition-all shrink-0"
                 >
                   <Trash2 size={13} />
@@ -1082,14 +1046,16 @@ export default function NodeDrawer() {
         )}
       </aside>
 
-      {showDeleteConfirm && node && (
-        <DeleteConfirmModal
-          nodeTitle={node.title}
-          onConfirm={handleDelete}
-          onCancel={() => setShowDeleteConfirm(false)}
-          deleting={deleting}
-        />
-      )}
+      <DestructiveConfirmDialog
+        open={showDeleteConfirm && !!node}
+        title={`Delete ${T}?`}
+        description="This cannot be undone."
+        highlight={node?.title}
+        confirmLabel={deleting ? 'Deleting…' : 'Delete'}
+        loading={deleting}
+        onConfirm={handleDelete}
+        onCancel={() => !deleting && setShowDeleteConfirm(false)}
+      />
       {showWikiModal && node && (
         <WikiDraftModal
           node={node}

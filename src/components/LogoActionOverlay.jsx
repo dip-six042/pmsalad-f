@@ -2,7 +2,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2 } from 'lucide-react';
 import { resolveBrandingForLoader, DEFAULT_LOGO_SRC } from '../lib/branding.js';
-import { useBootstrapData } from '../data/useDummyData';
+import { useBootstrapData } from '../data/useWorkspaceData';
 import BrandedLoaderLogo from './BrandedLoaderLogo';
 
 /** @deprecated use DEFAULT_LOGO_SRC from `lib/branding` */

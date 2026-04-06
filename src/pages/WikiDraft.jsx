@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { useDummyData, apiPost } from '../data/useDummyData';
+import { useWorkspaceData, apiPost } from '../data/useWorkspaceData';
 import { usePageState } from '../data/usePageState';
 import { useApp } from '../context/AppContext';
 import { PageHeader, AILabel } from '../components/SharedComponents';
@@ -177,7 +177,7 @@ function VersionBadge({ version, date, active, onClick }) {
 }
 
 export default function WikiDraft() {
-  const { data } = useDummyData();
+  const { data } = useWorkspaceData();
   const { currentUserId } = useApp();
   const [viewScope, setViewScope] = useWorkspaceViewScope();
   const { canBroadenScope, broadScopeTarget } = useLeadershipCapabilities();
@@ -192,7 +192,7 @@ export default function WikiDraft() {
   const [regeneratingSection, setRegeneratingSection] = useState(null);
   const [error, setError] = useState(null);
 
-  const nodes = data?.nodes || [];
+  const nodes = data?.tasks || [];
   const meetings = data?.meetings || [];
   const members = data?.team_members || [];
 
@@ -299,14 +299,14 @@ export default function WikiDraft() {
   return (
     <div className="min-h-screen bg-dos-bg text-dos-text w-full max-w-none min-w-0">
       <PageHeader
-        title="Node Wiki Auto-Draft"
+        title="Task wiki auto-draft"
         subtitle={
           canBroadenScope && viewScope === 'personal'
-            ? `Draft wikis for nodes you own — switch to ${broadScopeTarget === 'organization' ? 'Organization' : 'Department'} to pick broader scope`
+            ? `Draft wikis for tasks you own — switch to ${broadScopeTarget === 'organization' ? 'Organization' : 'Department'} to pick broader scope`
             : canBroadenScope && viewScope === 'department'
-              ? 'AI-generated wikis for nodes owned by people in your department'
+              ? 'AI-generated wikis for tasks owned by people in your department'
               : canBroadenScope && viewScope === 'organization'
-                ? 'AI-generated wikis for nodes across the organization'
+                ? 'AI-generated wikis for tasks across the organization'
                 : 'AI-generated structured wiki pages — editable per section, versioned, and meeting-aware'
         }
       >
@@ -329,7 +329,7 @@ export default function WikiDraft() {
             <div className="text-xs text-dos-muted uppercase tracking-wider mb-3">Select Node + Meeting Context</div>
             <div className="grid grid-cols-2 gap-3 mb-4">
               <div>
-                <label className="text-xs text-dos-muted block mb-1.5">Dependency Node</label>
+                <label className="text-xs text-dos-muted block mb-1.5">Task</label>
                 <select
                   className="input-field w-full"
                   value={selectedNode}
@@ -340,7 +340,7 @@ export default function WikiDraft() {
                     setVersionHistory([]);
                   }}
                 >
-                  <option value="">Select a node…</option>
+                  <option value="">Select a task…</option>
                   {wikiNodes.map((n) => (
                     <option key={n.id} value={n.id}>
                       [{n.status}] {n.title}

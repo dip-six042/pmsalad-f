@@ -2,9 +2,10 @@ import React, { useState, useRef, useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Upload, FileText, BookOpen, Cpu, BarChart2, File, X, ChevronDown, ChevronUp } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { API } from '../data/useDummyData';
+import { API } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
 import LogoActionOverlay from './LogoActionOverlay';
+import DestructiveConfirmDialog from './DestructiveConfirmDialog';
 
 const TYPE_CONFIG = {
   prd:          { label: 'PRD',          icon: BookOpen,   color: 'text-dos-blue',    bg: 'bg-dos-blue/15',    border: 'border-dos-blue/20' },
@@ -30,7 +31,7 @@ function formatBytes(bytes) {
   return `${(bytes/1048576).toFixed(1)}MB`;
 }
 
-function FileCard({ file, onDelete }) {
+function FileCard({ file, onRequestDelete }) {
   const [expanded, setExpanded] = useState(false);
   const typeCfg = TYPE_CONFIG[file.type] || TYPE_CONFIG.other;
   const TypeIcon = typeCfg.icon;
@@ -56,7 +57,7 @@ function FileCard({ file, onDelete }) {
                 <div className="text-sm font-semibold text-dos-text truncate">{file.display_title}</div>
                 <div className="text-[10px] text-dos-muted mt-0.5 truncate">{file.filename}</div>
               </div>
-              <button onClick={() => onDelete(file.id)} className="text-dos-muted hover:text-dos-danger transition-colors shrink-0">
+              <button type="button" onClick={() => onRequestDelete(file)} className="text-dos-muted hover:text-dos-danger transition-colors shrink-0" aria-label="Remove document">
                 <X size={12} />
               </button>
             </div>
@@ -172,6 +173,8 @@ function UploadZone({ projectId, actorId, onUploadSuccess }) {
 export default function ProjectContentPanel({ projectId }) {
   const { currentUserId } = useApp();
   const queryClient = useQueryClient();
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deletingFile, setDeletingFile] = useState(false);
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ['project-content', projectId],
@@ -185,9 +188,16 @@ export default function ProjectContentPanel({ projectId }) {
 
   const files = data?.files || [];
 
-  async function handleDelete(fileId) {
-    await fetchAuthJSON(`${API}/project-content/${projectId}/file/${fileId}`, { method: 'DELETE' });
-    queryClient.invalidateQueries({ queryKey: ['project-content', projectId] });
+  async function confirmDeleteFile() {
+    if (!deleteTarget?.id) return;
+    setDeletingFile(true);
+    try {
+      await fetchAuthJSON(`${API}/project-content/${projectId}/file/${deleteTarget.id}`, { method: 'DELETE' });
+      queryClient.invalidateQueries({ queryKey: ['project-content', projectId] });
+      setDeleteTarget(null);
+    } finally {
+      setDeletingFile(false);
+    }
   }
 
   if (isLoading) {
@@ -200,6 +210,16 @@ export default function ProjectContentPanel({ projectId }) {
 
   return (
     <div className="space-y-5">
+      <DestructiveConfirmDialog
+        open={!!deleteTarget}
+        title="Remove this document?"
+        description="It will be removed from project context. This cannot be undone."
+        highlight={deleteTarget?.display_title || deleteTarget?.filename}
+        confirmLabel="Remove"
+        loading={deletingFile}
+        onConfirm={confirmDeleteFile}
+        onCancel={() => !deletingFile && setDeleteTarget(null)}
+      />
       {/* Upload zone */}
       <UploadZone
         projectId={projectId}
@@ -214,7 +234,7 @@ export default function ProjectContentPanel({ projectId }) {
       {files.length > 0 ? (
         <div className="grid md:grid-cols-2 gap-4">
           {files.map((file) => (
-            <FileCard key={file.id} file={file} onDelete={handleDelete} />
+            <FileCard key={file.id} file={file} onRequestDelete={setDeleteTarget} />
           ))}
         </div>
       ) : (

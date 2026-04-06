@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Search, LayoutDashboard, Map, CheckSquare, Users, BarChart2, BookOpen, TrendingUp, FileText, Settings, Shield, Target } from 'lucide-react';
 import { MeetingsAIIcon, ApprovalsIcon, EscalationsIcon } from './CustomIcons';
 import { useApp } from '../context/AppContext';
-import { useDummyData } from '../data/useDummyData';
+import { useWorkspaceData } from '../data/useWorkspaceData';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
 import {
   navItemAllowed,
@@ -36,7 +36,7 @@ const NAV_ITEMS = [
 
 export default function CommandPalette() {
   const { commandPaletteOpen, setCommandPaletteOpen } = useApp();
-  const { data } = useDummyData();
+  const { data } = useWorkspaceData();
   const { workspaceRole } = useWorkspacePersona();
   const [query, setQuery] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -49,7 +49,7 @@ export default function CommandPalette() {
   );
 
   // Build results
-  const nodes = (data?.nodes || []).map((n) => ({
+  const nodes = (data?.tasks || []).map((n) => ({
     label: n.title,
     sublabel: `${n.status} · ${n.phase}`,
     path: `/execution/map`,

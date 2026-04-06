@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Plus, FileText, ChevronRight, ArrowUpRight, Hand, Search } from 'lucide-react';
-import { useDummyData, apiPost } from '../data/useDummyData';
+import { useWorkspaceData, apiPost } from '../data/useWorkspaceData';
 import { usePageState } from '../data/usePageState';
 import { NodeChip, AILabel } from '../components/SharedComponents';
 import { useLocation } from 'react-router-dom';
@@ -118,7 +118,7 @@ function StructuredAssistantBody({ content, renderAnswer }) {
 }
 
 export default function OrgAIChat() {
-  const { data } = useDummyData();
+  const { data } = useWorkspaceData();
   const { currentUserId } = useApp();
   const [viewScope, setViewScope] = useWorkspaceViewScope();
   const { canBroadenScope, broadScopeTarget } = useLeadershipCapabilities();

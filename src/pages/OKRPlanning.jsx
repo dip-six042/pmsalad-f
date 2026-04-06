@@ -15,7 +15,7 @@ import {
   Clock, Link2, X, Check, Edit2, Trash2, Camera, BarChart2, Calendar,
   User, TrendingUp, Zap,
 } from 'lucide-react';
-import { useDummyData, BOOTSTRAP_QUERY_KEY } from '../data/useDummyData';
+import { useWorkspaceData, BOOTSTRAP_QUERY_KEY } from '../data/useWorkspaceData';
 import { fetchAuthJSON, API } from '../lib/apiClient';
 import { useApp } from '../context/AppContext';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
@@ -513,12 +513,12 @@ function EditablePlanTitle({ plan, onSave }) {
 export default function OKRPlanning() {
   const qc = useQueryClient();
   const { currentUserId } = useApp();
-  const { data: bootstrap } = useDummyData();
+  const { data: bootstrap } = useWorkspaceData();
   const { workspaceRole } = useWorkspacePersona();
 
   const members = bootstrap?.team_members || [];
   const projects = bootstrap?.projects || [];
-  const allNodes = bootstrap?.nodes || [];
+  const allNodes = bootstrap?.tasks || [];
 
   // Only the CEO (SUPER_ADMIN) or a project owner can browse other people's OKR plans.
   // Team leads who didn't create/own a project, PMs, and employees all see "Your OKRs" only.

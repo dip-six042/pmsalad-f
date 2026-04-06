@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useDummyData, apiPost } from '../data/useDummyData';
+import { useWorkspaceData, apiPost } from '../data/useWorkspaceData';
 import { PageHeader, AILabel, TypeBadge } from '../components/SharedComponents';
 import LoadingPhases from '../components/LoadingPhases';
 import HITLPopup from '../components/HITLPopup';
@@ -7,7 +7,7 @@ import HITLPopup from '../components/HITLPopup';
 const SAMPLE_TRANSCRIPT = `We need to build a customer onboarding automation system. First, we need to design the KYC verification flow — that should be owned by someone in compliance. Then we need to build the document upload service, which depends on the KYC design being done. In parallel, the data team should set up the customer risk scoring model — that needs historical customer data which we'll need to get from the data warehouse. Once the document upload and risk scoring are both done, we can build the automated approval engine. After that, we need a compliance sign-off before we go to production. The final step is the production deployment, which needs both the approval engine and the compliance sign-off. Oh, and we'll need the DevOps team to set up the CI/CD pipeline — that can start immediately and needs to be done before deployment.`;
 
 export default function WhiteboardInterpret() {
-  const { data } = useDummyData();
+  const { data } = useWorkspaceData();
   const [transcript, setTranscript] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
@@ -126,7 +126,7 @@ export default function WhiteboardInterpret() {
         {result?.nodes?.length > 0 && (
           <div className="mt-6">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-sm font-semibold">Review Generated Nodes</h3>
+              <h3 className="text-sm font-semibold">Review generated tasks</h3>
               <div className="flex items-center gap-3">
                 <span className="text-xs text-dos-muted">
                   {approvedCount} of {result.nodes.length} approved
@@ -188,8 +188,8 @@ export default function WhiteboardInterpret() {
         {showHITL && (
           <HITLPopup
             title="Push to Project Pipeline"
-            message={`You are about to create ${approvedCount} dependency nodes in the active project. This action will add them to the execution map.`}
-            onConfirm={() => { setShowHITL(false); alert(`✅ ${approvedCount} nodes pushed (mock).`); }}
+            message={`You are about to create ${approvedCount} dependency tasks in the active project. This action will add them to the execution map.`}
+            onConfirm={() => { setShowHITL(false); alert(`✅ ${approvedCount} tasks pushed (mock).`); }}
             onCancel={() => setShowHITL(false)}
           />
         )}

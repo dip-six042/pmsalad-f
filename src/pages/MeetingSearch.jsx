@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useDummyData, apiPost } from '../data/useDummyData';
+import { useWorkspaceData, apiPost } from '../data/useWorkspaceData';
 import { usePageState } from '../data/usePageState';
 import { PageHeader, AILabel, NodeChip, TypeBadge } from '../components/SharedComponents';
 import LoadingPhases from '../components/LoadingPhases';
@@ -13,7 +13,7 @@ const EXAMPLE_QUERIES = [
 ];
 
 export default function MeetingSearch() {
-  const { data } = useDummyData();
+  const { data } = useWorkspaceData();
   const [query, setQuery] = usePageState('search_query', '');
   const [dateFilter, setDateFilter] = usePageState('search_date_filter', '');
   const [loading, setLoading] = useState(false);
@@ -39,7 +39,7 @@ export default function MeetingSearch() {
   }
 
   const meetings = data?.meetings || [];
-  const nodes = data?.nodes || [];
+  const nodes = data?.tasks || [];
 
   return (
     <div className="min-h-screen bg-dos-bg text-dos-text w-full min-w-0">

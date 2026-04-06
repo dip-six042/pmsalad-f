@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
 import { authUrl, setTenantSlug, notifyAuthUserUpdated } from '../lib/apiClient';
+import { persistBrandingFromAuthUser } from '../lib/branding.js';
 import LogoActionOverlay from '../components/LogoActionOverlay';
 
 export default function AcceptInvite() {
@@ -33,6 +34,7 @@ export default function AcceptInvite() {
       if (data?.companySlug) setTenantSlug(data.companySlug);
       if (data?.user) {
         localStorage.setItem('dos_user', JSON.stringify(data.user));
+        persistBrandingFromAuthUser(data.user);
         notifyAuthUserUpdated();
       }
       navigate('/', { replace: true });

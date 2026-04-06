@@ -8,5 +8,16 @@ export default function RequireAuth({ children }) {
   if (!token) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('dos_user') : null;
+    if (raw) {
+      const u = JSON.parse(raw);
+      if (u?.mustChangePassword) {
+        return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+      }
+    }
+  } catch {
+    /* ignore */
+  }
   return children;
 }

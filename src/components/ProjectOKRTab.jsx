@@ -12,7 +12,7 @@ import {
   Plus, Target, ChevronDown, ChevronRight,
   X, Check, Trash2, Camera, ArrowLeft, Link2, Search, Sparkles, Upload,
 } from 'lucide-react';
-import { useDummyData, BOOTSTRAP_QUERY_KEY } from '../data/useDummyData';
+import { useWorkspaceData, BOOTSTRAP_QUERY_KEY } from '../data/useWorkspaceData';
 import { fetchAuthJSON, API } from '../lib/apiClient';
 import { useApp } from '../context/AppContext';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
@@ -1135,11 +1135,11 @@ function MemberOKRView({ member, plan, plans = [], selectedPlanId, setSelectedPl
 export default function ProjectOKRTab({ project }) {
   const qc = useQueryClient();
   const { currentUserId } = useApp();
-  const { data: bootstrap } = useDummyData();
+  const { data: bootstrap } = useWorkspaceData();
   const { workspaceRole } = useWorkspacePersona();
 
   const members  = bootstrap?.team_members || [];
-  const allNodes = bootstrap?.nodes        || [];
+  const allNodes = bootstrap?.tasks        || [];
 
   const [selectedPlanId, setSelectedPlanId] = useState(null);
   const [selectedMemberId, setSelectedMemberId] = useState(null);
@@ -1167,7 +1167,7 @@ export default function ProjectOKRTab({ project }) {
   // ── Linkable nodes: this project's nodes + contributor's own external nodes ─
   const projectNodeIds = new Set([
     ...(project?.node_ids || []),
-    ...(project?.nodes || []).map((n) => n.id),
+    ...(project?.tasks || []).map((n) => n.id),
   ]);
   const projectNodes     = allNodes.filter((n) => projectNodeIds.has(n.id));
   const myExternalNodes  = isLead ? [] : allNodes.filter((n) => n.owner_id === currentUserId && !projectNodeIds.has(n.id));

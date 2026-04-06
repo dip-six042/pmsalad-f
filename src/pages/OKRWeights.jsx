@@ -8,7 +8,7 @@ import LogoActionOverlay from '../components/LogoActionOverlay';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
 import { canConfigureOrgWeights } from '../lib/workspaceRole';
 import { useApp } from '../context/AppContext';
-import { useDummyData } from '../data/useDummyData';
+import { useWorkspaceData } from '../data/useWorkspaceData';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SHARED PRIMITIVES
@@ -282,7 +282,7 @@ function PersonalView({ personal, nodes }) {
           >
             <div className="text-sm font-medium truncate">{p.owner || 'Unknown'}</div>
             <div className="text-xs text-dos-muted mb-2">
-              {p.department} · {p.node_count} node{p.node_count !== 1 ? 's' : ''}
+              {p.department} · {p.task_count ?? p.node_count} task{(p.task_count ?? p.node_count) !== 1 ? 's' : ''}
             </div>
             <div className="flex gap-2">
               <ScorePill score={p.avg_work_impact} variant="impact" />
@@ -336,7 +336,7 @@ function PersonalView({ personal, nodes }) {
           {personNodes.length > 0 && (
             <div>
               <div className="text-xs text-dos-muted uppercase tracking-wider mb-2 font-medium">
-                {personData.owner}'s Nodes ({personNodes.length})
+                {personData.owner}'s tasks ({personNodes.length})
               </div>
               <div className="space-y-2">
                 {personNodes.map((n) => (
@@ -369,13 +369,13 @@ function DepartmentView({ departments }) {
             <div className="flex-1 min-w-0">
               <div className="text-sm font-semibold text-dos-text">{d.department}</div>
               <div className="text-xs text-dos-muted mt-0.5">
-                {d.node_count} node{d.node_count !== 1 ? 's' : ''}
+                {d.task_count ?? d.node_count} task{(d.task_count ?? d.node_count) !== 1 ? 's' : ''}
                 {d.overdue_count > 0 && <span className="text-dos-danger ml-2">{d.overdue_count} overdue</span>}
                 {d.escalation_count > 0 && <span className="text-dos-warning ml-2">{d.escalation_count} escalated</span>}
               </div>
-              {d.top_node && (
+              {(d.top_task || d.top_node) && (
                 <div className="text-xs text-dos-muted mt-1">
-                  Top node: <span className="text-dos-text">{d.top_node.title}</span>
+                  Top task: <span className="text-dos-text">{(d.top_task || d.top_node).title}</span>
                 </div>
               )}
             </div>
@@ -694,7 +694,7 @@ export default function OKRWeights() {
   const { workspaceRole } = useWorkspacePersona();
   const isSuperAdmin = canConfigureOrgWeights(workspaceRole);
   const { currentUserId } = useApp();
-  const { data } = useDummyData();
+  const { data } = useWorkspaceData();
   const currentMember = data?.team_members?.find((m) => m.id === currentUserId);
 
   // Role tiers for OKR access
@@ -825,12 +825,12 @@ export default function OKRWeights() {
 
         {result && isEmployee && (() => {
           const myData = (result.personal_breakdown || []).find((p) => p.owner_id === currentUserId);
-          const myNodes = (result.nodes || []).filter((n) => n.owner_id === currentUserId);
+          const myNodes = (result.tasks || []).filter((n) => n.owner_id === currentUserId);
           if (!myData && !myNodes.length) {
             return (
               <div className="card text-center py-12">
                 <div className="text-dos-muted text-sm">No impact data for your account yet.</div>
-                <div className="text-xs text-dos-muted/60 mt-1">Scores appear once you have active nodes assigned to you.</div>
+                <div className="text-xs text-dos-muted/60 mt-1">Scores appear once you have active tasks assigned to you.</div>
               </div>
             );
           }
@@ -843,7 +843,7 @@ export default function OKRWeights() {
                     <ScoreRing score={myData.avg_work_impact} size="lg" label="Work Impact" />
                     <div className="flex-1">
                       <div className="text-base font-semibold text-dos-text">{myData.owner}</div>
-                      <div className="text-sm text-dos-muted mb-2">{myData.department} · {myData.node_count} node{myData.node_count !== 1 ? 's' : ''}</div>
+                      <div className="text-sm text-dos-muted mb-2">{myData.department} · {myData.task_count ?? myData.node_count} task{(myData.task_count ?? myData.node_count) !== 1 ? 's' : ''}</div>
                       {myData.overdue_count > 0 && (
                         <div className="text-xs text-dos-danger mb-2">{myData.overdue_count} overdue</div>
                       )}
@@ -858,7 +858,7 @@ export default function OKRWeights() {
               )}
               {myNodes.length > 0 && (
                 <div>
-                  <div className="text-xs text-dos-muted uppercase tracking-wider mb-2 font-medium">Your Nodes ({myNodes.length})</div>
+                  <div className="text-xs text-dos-muted uppercase tracking-wider mb-2 font-medium">Your tasks ({myNodes.length})</div>
                   <div className="space-y-2">
                     {myNodes.map((n) => <PersonNodeCard key={n.node_id} node={n} />)}
                   </div>
@@ -873,7 +873,7 @@ export default function OKRWeights() {
             {view === 'personal' && (
               <PersonalView
                 personal={result.personal_breakdown || []}
-                nodes={result.nodes || []}
+                nodes={result.tasks || []}
               />
             )}
             {view === 'department' && (
@@ -896,7 +896,7 @@ export default function OKRWeights() {
               {view === 'personal' && (
                 <PersonalView
                   personal={filteredPersonal}
-                  nodes={(result.nodes || []).filter((n) =>
+                  nodes={(result.tasks || []).filter((n) =>
                     filteredPersonal.some((p) => p.owner_id === n.owner_id)
                   )}
                 />
@@ -910,12 +910,12 @@ export default function OKRWeights() {
 
         {result && isPM && (() => {
           const myData = (result.personal_breakdown || []).find((p) => p.owner_id === currentUserId);
-          const myNodes = (result.nodes || []).filter((n) => n.owner_id === currentUserId);
+          const myNodes = (result.tasks || []).filter((n) => n.owner_id === currentUserId);
           if (!myData && !myNodes.length) {
             return (
               <div className="card text-center py-12">
                 <div className="text-dos-muted text-sm">No impact data for your account yet.</div>
-                <div className="text-xs text-dos-muted/60 mt-1">Scores appear once you have active nodes assigned to you.</div>
+                <div className="text-xs text-dos-muted/60 mt-1">Scores appear once you have active tasks assigned to you.</div>
               </div>
             );
           }
@@ -928,7 +928,7 @@ export default function OKRWeights() {
                     <ScoreRing score={myData.avg_work_impact} size="lg" label="Work Impact" />
                     <div className="flex-1">
                       <div className="text-base font-semibold text-dos-text">{myData.owner}</div>
-                      <div className="text-sm text-dos-muted mb-2">{myData.department} · {myData.node_count} node{myData.node_count !== 1 ? 's' : ''}</div>
+                      <div className="text-sm text-dos-muted mb-2">{myData.department} · {myData.task_count ?? myData.node_count} task{(myData.task_count ?? myData.node_count) !== 1 ? 's' : ''}</div>
                       {myData.overdue_count > 0 && (
                         <div className="text-xs text-dos-danger mb-2">{myData.overdue_count} overdue</div>
                       )}
@@ -943,7 +943,7 @@ export default function OKRWeights() {
               )}
               {myNodes.length > 0 && (
                 <div>
-                  <div className="text-xs text-dos-muted uppercase tracking-wider mb-2 font-medium">Your Nodes ({myNodes.length})</div>
+                  <div className="text-xs text-dos-muted uppercase tracking-wider mb-2 font-medium">Your tasks ({myNodes.length})</div>
                   <div className="space-y-2">
                     {myNodes.map((n) => <PersonNodeCard key={n.node_id} node={n} />)}
                   </div>

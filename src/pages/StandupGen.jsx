@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { useDummyData, apiPost } from '../data/useDummyData';
+import { useWorkspaceData, apiPost } from '../data/useWorkspaceData';
 import { usePageState } from '../data/usePageState';
 import { PageHeader, AILabel, NodeChip } from '../components/SharedComponents';
 import LoadingPhases from '../components/LoadingPhases';
 
 export default function StandupGen() {
-  const { data } = useDummyData();
+  const { data } = useWorkspaceData();
   const [selectedUser, setSelectedUser] = usePageState('standup_user', '');
   const [managerMode, setManagerMode] = usePageState('standup_manager_mode', false);
   const [loading, setLoading] = useState(false);

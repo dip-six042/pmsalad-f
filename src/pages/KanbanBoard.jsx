@@ -2,7 +2,7 @@
 // KanbanBoard — Jira-grade board view over PMSalad dependency nodes
 //
 // Architecture: Kanban tickets ARE PMSalad nodes — same underlying record,
-// different rendering lens. Dragging a card calls PATCH /api/kanban/nodes/:id/status
+// different rendering lens. Dragging a card calls PATCH /api/kanban/tasks/:id/status
 // which updates workflow_status + maps to core status + triggers all downstream
 // intelligence (escalations, OKR scores, dependency graph).
 //
@@ -16,7 +16,7 @@ import {
   AlertTriangle, CheckCircle, Circle, Clock, Link2, CheckSquare, X,
   Layers, ZoomIn, Filter, Search, Bug, Zap, Star, Package, Sparkles, GitBranch, Info,
 } from 'lucide-react';
-import { useDummyData, BOOTSTRAP_QUERY_KEY } from '../data/useDummyData';
+import { useWorkspaceData, BOOTSTRAP_QUERY_KEY } from '../data/useWorkspaceData';
 import UserAvatar from '../components/UserAvatar';
 import { fetchAuthJSON, API } from '../lib/apiClient';
 import { NOTIFY_COLS, BlockedSuggestionModal, NotifyTransitionModal } from '../components/StatusModals';
@@ -72,7 +72,7 @@ function CreateTicketModal({ projectId, defaultColumn, members, workspaceMembers
     setSaving(true);
     setSubmitError('');
     try {
-      const res = await fetchAuthJSON(`${API}/nodes`, {
+      const res = await fetchAuthJSON(`${API}/tasks`, {
         method: 'POST',
         body: JSON.stringify({
           title: title.trim(),
@@ -88,7 +88,7 @@ function CreateTicketModal({ projectId, defaultColumn, members, workspaceMembers
           user_id: currentUserId || undefined,
         }),
       });
-      onCreated(res?.node?.id || null);
+      onCreated(res?.task?.id || null);
     } catch (err) {
       setSubmitError(err?.message || 'Could not create task.');
     } finally {
@@ -570,7 +570,7 @@ export default function KanbanBoard() {
   const [showMemberList, setShowMemberList] = useState(false);
 
   // Bootstrap data
-  const { data: bootstrap, isLoading: bootstrapLoading } = useDummyData();
+  const { data: bootstrap, isLoading: bootstrapLoading } = useWorkspaceData();
   const members = bootstrap?.team_members || [];
   const allProjects = bootstrap?.projects || [];
 
@@ -621,9 +621,9 @@ export default function KanbanBoard() {
     staleTime: 0,
   });
 
-  // Open node from deep-link: /execution/kanban?project_id=X&node=Y
+  // Open task from deep-link: ?task= or legacy ?node=
   useEffect(() => {
-    const nodeParam = searchParams.get('node');
+    const nodeParam = searchParams.get('task') || searchParams.get('node');
     if (nodeParam && boardData?.columns) {
       setSelectedNodeId(nodeParam);
     }
@@ -678,13 +678,13 @@ export default function KanbanBoard() {
   }
   async function commitDrop(cardId, targetColumnId, extras = {}) {
     try {
-      await fetchAuthJSON(`${API}/kanban/nodes/${cardId}/status`, {
+      await fetchAuthJSON(`${API}/kanban/tasks/${cardId}/status`, {
         method: 'PATCH',
         body: JSON.stringify({ workflow_status: targetColumnId, user_id: currentUserId, ...extras }),
       });
       // If a dependency node was requested, create it
       if (extras.depTitle) {
-        await fetchAuthJSON(`${API}/nodes`, {
+        await fetchAuthJSON(`${API}/tasks`, {
           method: 'POST',
           body: JSON.stringify({
             title: extras.depTitle,
@@ -756,7 +756,7 @@ export default function KanbanBoard() {
     if (newNodeId) {
       setTimeout(async () => {
         try {
-          const res = await fetchAuthJSON(`${API}/nodes/${newNodeId}/dag-suggestions`);
+          const res = await fetchAuthJSON(`${API}/tasks/${newNodeId}/dag-suggestions`);
           if (res?.suggestions?.length > 0) {
             setDagSuggestion({ nodeId: newNodeId, suggestions: res.suggestions });
           }
@@ -1047,7 +1047,7 @@ export default function KanbanBoard() {
                   <button
                     type="button"
                     onClick={async () => {
-                      await fetchAuthJSON(`${API}/nodes/${dagSuggestion.nodeId}/dag-suggestions/accept`, {
+                      await fetchAuthJSON(`${API}/tasks/${dagSuggestion.nodeId}/dag-suggestions/accept`, {
                         method: 'POST', body: JSON.stringify({ suggestion_index: idx }),
                       });
                       setDagSuggestion(null);
@@ -1064,7 +1064,7 @@ export default function KanbanBoard() {
           <button
             type="button"
             onClick={async () => {
-              await fetchAuthJSON(`${API}/nodes/${dagSuggestion.nodeId}/dag-suggestions/dismiss`, { method: 'POST' });
+              await fetchAuthJSON(`${API}/tasks/${dagSuggestion.nodeId}/dag-suggestions/dismiss`, { method: 'POST' });
               setDagSuggestion(null);
             }}
             className="text-dos-muted hover:text-dos-text transition-colors shrink-0"

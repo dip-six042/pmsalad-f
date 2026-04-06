@@ -14,7 +14,7 @@ import {
   Maximize2,
   RotateCcw,
 } from 'lucide-react';
-import { useDummyData } from '../data/useDummyData';
+import { useWorkspaceData } from '../data/useWorkspaceData';
 import { PageHeader } from '../components/SharedComponents';
 import AssistantFab from '../components/AssistantFab';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
@@ -401,7 +401,7 @@ function clampZoom(z) {
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 export default function OrgChart() {
-  const { data } = useDummyData();
+  const { data } = useWorkspaceData();
   const { workspaceRole } = useWorkspacePersona();
   const [view, setView] = useState('hierarchy');
   const [hierarchyZoom, setHierarchyZoom] = useState(ZOOM_DEFAULT);
@@ -410,7 +410,7 @@ export default function OrgChart() {
   const [treeDims, setTreeDims] = useState({ w: 0, h: 0 });
 
   const members = data?.team_members || [];
-  const nodes = data?.nodes || [];
+  const nodes = data?.tasks || [];
   const canSeeProgress = hasOrgWideScope(workspaceRole);
   const deptColorMap = useMemo(() => buildDepartmentColorMap(members), [members]);
 

@@ -1,7 +1,9 @@
 /**
  * Pmsalad API — auth + tenant headers for subdomain dev (lvh.me) and localhost.
  */
-import { clearBrandingLocal } from './branding.js';
+import { clearBrandingLocal, persistBrandingFromAuthUser } from './branding.js';
+import { queryClient } from './queryClient.js';
+import { BOOTSTRAP_QUERY_KEY } from './queryConstants.js';
 
 const RAW = import.meta.env.VITE_API_BASE_URL || '';
 export const API_ORIGIN = String(RAW).replace(/\/$/, '');
@@ -84,12 +86,28 @@ function requestUrl(input) {
   return '';
 }
 
+function mutatingMethodTriggersBootstrapRefresh(method) {
+  const m = String(method || 'GET').toUpperCase();
+  return ['POST', 'PUT', 'PATCH', 'DELETE'].includes(m);
+}
+
+/** After successful writes to tenant API, refetch GET /api/data for open screens. */
+function invalidateWorkspaceBootstrapIfNeeded(url, method) {
+  if (!mutatingMethodTriggersBootstrapRefresh(method)) return;
+  const u = requestUrl(url);
+  if (u.includes('/api/health')) return;
+  if (u.includes('/api/') || u.includes('/onboarding/')) {
+    queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+  }
+}
+
 function skipAuthRefreshForUrl(url) {
   return (
     url.includes('/auth/refresh')
     || url.includes('/auth/login')
     || url.includes('/auth/register')
     || url.includes('/auth/accept-invite')
+    || url.includes('/auth/change-password')
   );
 }
 
@@ -174,12 +192,14 @@ export async function fetchAuthJSON(url, opts = {}) {
     throw new Error(err.message || err.error || 'Request failed');
   }
   const text = await res.text();
-  if (!text) return {};
+  let parsed = {};
   try {
-    return JSON.parse(text);
+    parsed = text ? JSON.parse(text) : {};
   } catch {
-    return {};
+    parsed = {};
   }
+  invalidateWorkspaceBootstrapIfNeeded(url, opts.method);
+  return parsed;
 }
 
 export function authUrl(path) {
@@ -203,6 +223,7 @@ export async function refreshSession() {
   if (data?.refreshToken) localStorage.setItem('dos_refresh_token', data.refreshToken);
   if (data?.user) {
     localStorage.setItem('dos_user', JSON.stringify(data.user));
+    persistBrandingFromAuthUser(data.user);
     notifyAuthUserUpdated();
   }
   return data;

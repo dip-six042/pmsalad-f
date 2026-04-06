@@ -10,7 +10,7 @@ import { WORKSPACE_ROLE, ORG_FULL_ACCESS_ROLES } from '../lib/workspaceRole';
 import ProjectContentPanel from '../components/ProjectContentPanel';
 import ProjectOKRTab from '../components/ProjectOKRTab';
 import { useTerminology } from '../hooks/useTerminology';
-import NewProjectModal from '../components/NewProjectModal';
+import SetupWorkspaceModal from '../components/SetupWorkspaceModal';
 import WorkspaceSettingsModal from '../components/WorkspaceSettingsModal';
 import UserAvatar from '../components/UserAvatar';
 
@@ -549,14 +549,15 @@ export default function ProjectDetail() {
       </div>
 
       {showWorkspaceModal && (
-        <NewProjectModal
-          members={members}
-          existingProject={{ id: project.id, name: project.name, stakeholders: project.stakeholders || [] }}
+        <SetupWorkspaceModal
+          projectId={id}
+          project={project}
           onClose={() => setShowWorkspaceModal(false)}
           onSuccess={() => {
             setShowWorkspaceModal(false);
             qc.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
             qc.invalidateQueries({ queryKey: ['kanban-board', id] });
+            qc.invalidateQueries({ queryKey: ['project', id] });
           }}
         />
       )}

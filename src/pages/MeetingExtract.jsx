@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, CheckCircle, ChevronDown, Layers } from 'lucide-react';
+import { ArrowRight, CheckCircle, Layers } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useWorkspaceData, useMeetingTranscript, apiPost, API } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
@@ -139,21 +139,18 @@ function ProjectSelector({ value, onChange }) {
   return (
     <div className="flex items-center gap-2">
       <Layers size={13} className="text-dos-accent shrink-0" />
-      <div className="flex-1 relative">
-        <select
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className="appearance-none w-full input-field text-sm pr-8"
-        >
-          <option value="">Select project context…</option>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name} {p.status !== 'active' ? `(${p.status})` : ''}
-            </option>
-          ))}
-        </select>
-        <ChevronDown size={12} className="absolute right-3 top-1/2 -translate-y-1/2 text-dos-muted pointer-events-none" />
-      </div>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="flex-1 w-full min-w-0 input-field text-sm"
+      >
+        <option value="">Select project context…</option>
+        {projects.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name} {p.status !== 'active' ? `(${p.status})` : ''}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }

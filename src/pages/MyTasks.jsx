@@ -21,7 +21,7 @@ import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import {
   CheckCircle, Shield, Target,
   Plus, Lock, ArrowRight, ThumbsUp, ThumbsDown, HelpCircle, GitBranch,
-  Filter, Calendar, Video, Users, ChevronDown, BarChart2, Network,
+  Filter, Calendar, Video, Users, BarChart2, Network,
 } from 'lucide-react';
 import { useWorkspaceData, useHealthCheck } from '../data/useWorkspaceData';
 import { useApp } from '../context/AppContext';
@@ -947,19 +947,16 @@ export default function MyTasks() {
         {projectsWithTasks.length > 0 && (
           <>
             <div className="w-px h-4 bg-dos-border shrink-0" />
-            <div className="relative shrink-0">
-              <select
-                value={projectFilter}
-                onChange={e => setProjectFilter(e.target.value)}
-                className="appearance-none pl-2.5 pr-7 py-1 text-xs font-medium bg-dos-surface2 border border-dos-border rounded-lg text-dos-text focus:outline-none focus:border-dos-accent hover:border-dos-muted transition-all cursor-pointer"
-              >
-                <option value="all">All projects</option>
-                {projectsWithTasks.map(p => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-              </select>
-              <ChevronDown size={10} className="absolute right-2 top-1/2 -translate-y-1/2 text-dos-muted pointer-events-none" />
-            </div>
+            <select
+              value={projectFilter}
+              onChange={e => setProjectFilter(e.target.value)}
+              className="shrink-0 pl-2.5 py-1 text-xs font-medium bg-dos-surface2 border border-dos-border rounded-lg text-dos-text max-w-[12rem]"
+            >
+              <option value="all">All projects</option>
+              {projectsWithTasks.map(p => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
           </>
         )}
 

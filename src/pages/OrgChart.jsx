@@ -2,7 +2,7 @@
 // OrgChart — Collapsible org tree with department view
 // Hierarchy uses manager_id field from TEAM_MEMBERS data
 // ============================================================================
-import React, { useState, useRef, useLayoutEffect, useCallback, useMemo } from 'react';
+import React, { useState, useRef, useLayoutEffect, useEffect, useCallback, useMemo } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -18,7 +18,7 @@ import { useWorkspaceData } from '../data/useWorkspaceData';
 import { PageHeader } from '../components/SharedComponents';
 import AssistantFab from '../components/AssistantFab';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
-import { hasOrgWideScope } from '../lib/workspaceRole';
+import { hasOrgWideScope, WORKSPACE_ROLE } from '../lib/workspaceRole';
 
 // ── Dynamic dept accent colors ────────────────────────────────────────────────
 function normalizeDeptName(dept) {
@@ -65,6 +65,12 @@ function activityDot(isoStr) {
   if (d > 7) return 'bg-dos-danger';
   if (d > 3) return 'bg-dos-warning';
   return 'bg-dos-success';
+}
+
+/** Stable string ids so manager_id ↔ member.id matches across Mongo/JSON/types. */
+function strMemberId(v) {
+  if (v == null || v === '') return '';
+  return String(v);
 }
 
 // ── Person card ───────────────────────────────────────────────────────────────
@@ -178,7 +184,10 @@ function VerticalStem({ className = '' }) {
 
 // ── Recursive tree node ───────────────────────────────────────────────────────
 function TreeNode({ member, allMembers, nodes, depth, chartScale = 1, canSeeProgress, deptColorMap }) {
-  const reports = allMembers.filter((m) => m.manager_id === member.id);
+  const bossId = strMemberId(member.id);
+  const reports = allMembers.filter(
+    (m) => bossId && strMemberId(m.manager_id) === bossId,
+  );
   const hasReports = reports.length > 0;
   const [expanded, setExpanded] = useState(depth < 2);
   const childrenRowRef = useRef(null);
@@ -401,8 +410,8 @@ function clampZoom(z) {
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 export default function OrgChart() {
-  const { data } = useWorkspaceData();
-  const { workspaceRole } = useWorkspacePersona();
+  const { data, refetch } = useWorkspaceData();
+  const { workspaceRole, membershipRole } = useWorkspacePersona();
   const [view, setView] = useState('hierarchy');
   const [hierarchyZoom, setHierarchyZoom] = useState(ZOOM_DEFAULT);
   const hierarchyScrollRef = useRef(null);
@@ -411,16 +420,39 @@ export default function OrgChart() {
 
   const members = data?.team_members || [];
   const nodes = data?.tasks || [];
+  /** Hierarchy: org-wide scope (CEO, owner tier, workspace admin). */
   const canSeeProgress = hasOrgWideScope(workspaceRole);
+  /** Departments tab: progress bar & execution metrics — CEO or workspace owner only. */
+  const canSeeDeptExecution =
+    workspaceRole === WORKSPACE_ROLE.CEO
+    || workspaceRole === WORKSPACE_ROLE.OWNER
+    || membershipRole === 'owner';
   const deptColorMap = useMemo(() => buildDepartmentColorMap(members), [members]);
 
   // Find roots: members whose manager_id is null or not found in the members list
-  const memberIds = new Set(members.map((m) => m.id));
-  const roots = members.filter((m) => !m.manager_id || !memberIds.has(m.manager_id));
+  const memberIds = new Set(
+    members.map((m) => strMemberId(m.id)).filter(Boolean),
+  );
+  const roots = members.filter((m) => {
+    const mgr = strMemberId(m.manager_id);
+    return !mgr || !memberIds.has(mgr);
+  });
+
+  const hasReportingLines = useMemo(() => {
+    const ids = new Set(members.map((m) => strMemberId(m.id)).filter(Boolean));
+    return members.some((m) => {
+      const mgr = strMemberId(m.manager_id);
+      return mgr && ids.has(mgr);
+    });
+  }, [members]);
+
+  useEffect(() => {
+    if (view === 'hierarchy') refetch();
+  }, [view, refetch]);
 
   const deptCount = new Set(members.map((m) => m.department)).size;
 
-  const rootsKey = roots.map((r) => r.id).join('|');
+  const rootsKey = roots.map((r) => strMemberId(r.id)).join('|');
 
   useLayoutEffect(() => {
     if (view !== 'hierarchy') return;
@@ -508,6 +540,13 @@ export default function OrgChart() {
           >
             {/* Legend + zoom (tree only scales; legend stays readable) */}
             <div className="flex flex-col gap-4 mb-6 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              {members.length > 1 && !hasReportingLines && (
+                <div className="w-full rounded-lg border border-dos-warning/35 bg-dos-warning/10 px-3 py-2 text-[11px] text-dos-text leading-relaxed">
+                  <span className="font-semibold text-dos-warning">No reporting lines yet. </span>
+                  As a workspace admin, open <strong>Settings → Organization</strong>, expand each person, and set{' '}
+                  <strong>Reports to (org chart)</strong> (leave the top leader as &quot;None&quot;). This page refetches when you switch to Hierarchy.
+                </div>
+              )}
               <div className="flex flex-wrap gap-3 text-[10px] justify-center sm:justify-start">
                 {Object.entries(deptColorMap).map(([dept, color]) => (
                   <div key={dept} className="flex items-center gap-1.5">
@@ -604,7 +643,7 @@ export default function OrgChart() {
             </div>
           </div>
         ) : (
-          <DeptView members={members} nodes={nodes} canSeeProgress={canSeeProgress} deptColorMap={deptColorMap} />
+          <DeptView members={members} nodes={nodes} canSeeProgress={canSeeDeptExecution} deptColorMap={deptColorMap} />
         )}
       </div>
       <AssistantFab />

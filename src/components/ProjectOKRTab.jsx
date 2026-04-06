@@ -19,6 +19,7 @@ import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
 import { ORG_FULL_ACCESS_ROLES } from '../lib/workspaceRole';
 import { useTerminology } from '../hooks/useTerminology';
 import UserAvatar from './UserAvatar';
+import ConfirmDialog from './ConfirmDialog';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function pColor(pct) {
@@ -751,20 +752,20 @@ function ObjBlock({ obj, allNodes, members, isLead, canAddKR, onAddKR, onDeleteO
 
 // ── Create Plan Modal ─────────────────────────────────────────────────────────
 function CreatePlanModal({ projectId, projectName, currentUserId, onClose, onCreated }) {
+  const [title, setTitle] = useState(() => (projectName || String(projectId || '')).trim());
   const [quarter, setQuarter] = useState('Q2');
   const [year, setYear]       = useState(new Date().getFullYear());
   const [saving, setSaving]   = useState(false);
 
-  // Title is always the project name — no manual input needed
-  const title = projectName || projectId;
-
   async function submit(e) {
     e.preventDefault();
+    const trimmed = title.trim();
+    if (!trimmed) return;
     setSaving(true);
     try {
       const res = await fetchAuthJSON(`${API}/okr-planning`, {
         method: 'POST',
-        body: JSON.stringify({ title, quarter, year, scope: 'team', project_id: projectId, created_by: currentUserId }),
+        body: JSON.stringify({ title: trimmed, quarter, year, scope: 'team', project_id: projectId, created_by: currentUserId }),
       });
       onCreated(res.plan);
     } finally { setSaving(false); }
@@ -779,8 +780,17 @@ function CreatePlanModal({ projectId, projectName, currentUserId, onClose, onCre
           <button type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-dos-surface2 text-dos-muted"><X size={13} /></button>
         </div>
         <form onSubmit={submit} className="p-5 space-y-4">
-          <div className="px-3 py-2.5 bg-dos-surface2 border border-dos-border rounded-lg text-sm text-dos-text">
-            {title}
+          <div>
+            <label htmlFor="okr-create-plan-title" className="block text-[10px] text-dos-muted uppercase tracking-wider mb-1">Plan name</label>
+            <input
+              id="okr-create-plan-title"
+              autoFocus
+              required
+              className="w-full bg-dos-surface2 border border-dos-border rounded-lg px-3 py-2.5 text-sm text-dos-text placeholder:text-dos-muted focus:outline-none focus:ring-1 focus:ring-dos-accent"
+              placeholder="Name this OKR plan"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -796,7 +806,7 @@ function CreatePlanModal({ projectId, projectName, currentUserId, onClose, onCre
           </div>
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" onClick={onClose} className="px-4 py-2 text-xs text-dos-muted hover:text-dos-text">Cancel</button>
-            <button type="submit" disabled={saving} className="px-4 py-2 bg-dos-accent text-white rounded-lg text-xs font-medium hover:bg-dos-accent/90 disabled:opacity-50">
+            <button type="submit" disabled={saving || !title.trim()} className="px-4 py-2 bg-dos-accent text-white rounded-lg text-xs font-medium hover:bg-dos-accent/90 disabled:opacity-50">
               {saving ? 'Creating…' : 'Create Plan'}
             </button>
           </div>
@@ -807,7 +817,7 @@ function CreatePlanModal({ projectId, projectName, currentUserId, onClose, onCre
 }
 
 // ── People list view ──────────────────────────────────────────────────────────
-function PeopleList({ stakeholders, members, plan, onSelect, isLead, onNewPlan, onSnapshot, onAISuggest, plans, selectedPlanId, setSelectedPlanId }) {
+function PeopleList({ stakeholders, members, plan, onSelect, isLead, onNewPlan, onSnapshot, onAISuggest, plans, selectedPlanId, setSelectedPlanId, onDeletePlan }) {
   // Collect contributors (exclude CEO-level super_admin from the contributor grid)
   const contributors = stakeholders
     .map((s) => ({ ...s, member: members.find((m) => m.id === s.member_id) }))
@@ -829,16 +839,41 @@ function PeopleList({ stakeholders, members, plan, onSelect, isLead, onNewPlan, 
     <div className="space-y-5">
       {/* Plan selector + actions */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-1 overflow-x-auto">
-          {plans.map((p) => (
-            <button
-              key={p.id}
-              onClick={() => setSelectedPlanId(p.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${selectedPlanId === p.id ? 'bg-dos-accent/15 text-dos-accent' : 'text-dos-muted hover:text-dos-text hover:bg-dos-surface2'}`}
-            >
-              {p.title}
-            </button>
-          ))}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {plans.map((p) => {
+            const selected = selectedPlanId === p.id;
+            const showDel = isLead && onDeletePlan;
+            return (
+              <div
+                key={p.id}
+                className={`flex items-center shrink-0 rounded-lg border transition-colors ${
+                  selected ? 'border-dos-accent/40 bg-dos-accent/15' : 'border-dos-border/60 bg-dos-surface2/40 hover:border-dos-border'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setSelectedPlanId(p.id)}
+                  className={`py-1.5 text-xs font-medium whitespace-nowrap text-left max-w-[14rem] truncate ${showDel ? 'pl-3 pr-1 rounded-l-md' : 'px-3 rounded-lg'} ${selected ? 'text-dos-accent' : 'text-dos-muted hover:text-dos-text'}`}
+                >
+                  {p.title}
+                </button>
+                {showDel && (
+                  <button
+                    type="button"
+                    aria-label={`Delete plan: ${p.title}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onDeletePlan(p.id);
+                    }}
+                    className="pr-2 pl-1 py-1.5 rounded-r-md text-dos-muted hover:text-dos-danger hover:bg-dos-danger/10 transition-colors"
+                  >
+                    <X size={13} strokeWidth={2} />
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
         {isLead && (
           <div className="flex items-center gap-2 shrink-0">
@@ -950,7 +985,7 @@ function PeopleList({ stakeholders, members, plan, onSelect, isLead, onNewPlan, 
 }
 
 // ── Member OKR view ───────────────────────────────────────────────────────────
-function MemberOKRView({ member, plan, plans = [], selectedPlanId, setSelectedPlanId, allNodes, members, isLead, onAddKR, onDeleteObj, onAddObj, onBack, onAISuggest, linkedItemsLabel = 'Linked tasks' }) {
+function MemberOKRView({ member, plan, plans = [], selectedPlanId, setSelectedPlanId, allNodes, members, isLead, onAddKR, onDeleteObj, onAddObj, onBack, onAISuggest, onDeletePlan, linkedItemsLabel = 'Linked tasks' }) {
   const [addingObj, setAddingObj]   = useState(false);
   const [newObjTitle, setNewObjTitle]     = useState('');
   const [newObjCategory, setNewObjCategory] = useState('');
@@ -1047,20 +1082,57 @@ function MemberOKRView({ member, plan, plans = [], selectedPlanId, setSelectedPl
           </div>
           {/* Plan tabs for contributors — switch between plans for this project */}
           {plans.length > 1 && (
-            <div className="flex items-center gap-1 overflow-x-auto">
-              {plans.map((p) => (
-                <button
-                  key={p.id}
-                  onClick={() => setSelectedPlanId(p.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${selectedPlanId === p.id ? 'bg-dos-accent/15 text-dos-accent' : 'text-dos-muted hover:text-dos-text hover:bg-dos-surface2'}`}
-                >
-                  {p.title}
-                </button>
-              ))}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              {plans.map((p) => {
+                const selected = selectedPlanId === p.id;
+                const showDel = !!onDeletePlan;
+                return (
+                  <div
+                    key={p.id}
+                    className={`flex items-center shrink-0 rounded-lg border transition-colors ${
+                      selected ? 'border-dos-accent/40 bg-dos-accent/15' : 'border-dos-border/60 bg-dos-surface2/40 hover:border-dos-border'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPlanId(p.id)}
+                      className={`py-1.5 text-xs font-medium whitespace-nowrap text-left max-w-[14rem] truncate ${showDel ? 'pl-3 pr-1 rounded-l-md' : 'px-3 rounded-lg'} ${selected ? 'text-dos-accent' : 'text-dos-muted hover:text-dos-text'}`}
+                    >
+                      {p.title}
+                    </button>
+                    {showDel && (
+                      <button
+                        type="button"
+                        aria-label={`Delete plan: ${p.title}`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          onDeletePlan(p.id);
+                        }}
+                        className="pr-2 pl-1 py-1.5 rounded-r-md text-dos-muted hover:text-dos-danger hover:bg-dos-danger/10 transition-colors"
+                      >
+                        <X size={13} strokeWidth={2} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
           {plans.length === 1 && plan && (
-            <div className="text-[10px] text-dos-muted">{plan.title}</div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="text-[10px] text-dos-muted">{plan.title}</div>
+              {onDeletePlan && (
+                <button
+                  type="button"
+                  aria-label={`Delete plan: ${plan.title}`}
+                  onClick={() => onDeletePlan(plan.id)}
+                  className="p-1 rounded-md text-dos-muted hover:text-dos-danger hover:bg-dos-danger/10 transition-colors"
+                >
+                  <X size={13} strokeWidth={2} />
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -1147,6 +1219,9 @@ export default function ProjectOKRTab({ project }) {
   const [showAISuggest, setShowAISuggest]       = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft]     = useState('');
+  const [deletePlanDialog, setDeletePlanDialog] = useState(null); // { id, title } | null
+  const [deletePlanLoading, setDeletePlanLoading] = useState(false);
+  const [deletePlanError, setDeletePlanError] = useState('');
 
   // Only the owner of THIS project (or CEO) can see everyone's OKRs and manage plans.
   // Team leads, PMs, and all other members who are NOT the project owner see only their own OKRs.
@@ -1232,6 +1307,30 @@ export default function ProjectOKRTab({ project }) {
       method: 'POST', body: JSON.stringify({ month }),
     });
     refetch();
+  }
+
+  function openDeletePlanConfirm(planId) {
+    if (!planId) return;
+    const p = plans.find((x) => x.id === planId);
+    setDeletePlanDialog({ id: planId, title: p?.title || 'OKR plan' });
+    setDeletePlanError('');
+  }
+
+  async function executeDeletePlan() {
+    if (!deletePlanDialog) return;
+    setDeletePlanLoading(true);
+    setDeletePlanError('');
+    try {
+      await fetchAuthJSON(`${API}/okr-planning/${deletePlanDialog.id}`, { method: 'DELETE' });
+      if (selectedPlanId === deletePlanDialog.id) setSelectedPlanId(null);
+      setDeletePlanDialog(null);
+      await refetch();
+      qc.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+    } catch (err) {
+      setDeletePlanError(err?.message || 'Could not delete plan');
+    } finally {
+      setDeletePlanLoading(false);
+    }
   }
 
   async function applyAISuggestion(suggestion) {
@@ -1346,6 +1445,7 @@ export default function ProjectOKRTab({ project }) {
           onAddObj={addObjectives}
           onBack={() => setSelectedMemberId(null)}
           onAISuggest={() => setShowAISuggest(true)}
+          onDeletePlan={isLead ? openDeletePlanConfirm : undefined}
           linkedItemsLabel={linkedItemsLabel}
         />
       ) : (
@@ -1361,8 +1461,26 @@ export default function ProjectOKRTab({ project }) {
           onNewPlan={() => setShowCreateModal(true)}
           onAISuggest={() => setShowAISuggest(true)}
           onSnapshot={captureSnapshot}
+          onDeletePlan={isLead ? openDeletePlanConfirm : undefined}
         />
       )}
+
+      <ConfirmDialog
+        open={!!deletePlanDialog}
+        onClose={() => { if (!deletePlanLoading) setDeletePlanDialog(null); }}
+        onConfirm={executeDeletePlan}
+        title="Delete OKR plan?"
+        description={
+          deletePlanDialog
+            ? `All objectives and key results in “${deletePlanDialog.title}” will be permanently removed. This cannot be undone.`
+            : ''
+        }
+        error={deletePlanError}
+        confirmLabel="Delete plan"
+        cancelLabel="Cancel"
+        danger
+        loading={deletePlanLoading}
+      />
 
       {showCreateModal && (
         <CreatePlanModal

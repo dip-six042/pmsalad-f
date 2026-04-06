@@ -21,6 +21,7 @@ import { useApp } from '../context/AppContext';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
 import { ORG_FULL_ACCESS_ROLES } from '../lib/workspaceRole';
 import UserAvatar from '../components/UserAvatar';
+import ConfirmDialog from '../components/ConfirmDialog';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function progressColor(pct) {
@@ -536,6 +537,9 @@ export default function OKRPlanning() {
   // Admin/super-admin can browse another member's plans
   const [viewingUserId, setViewingUserId] = useState(currentUserId);
   const effectiveViewUserId = canViewOthers ? (viewingUserId || currentUserId) : currentUserId;
+  const [deletePlanDialog, setDeletePlanDialog] = useState(null); // { id, label } | null
+  const [deletePlanLoading, setDeletePlanLoading] = useState(false);
+  const [deletePlanError, setDeletePlanError] = useState('');
 
   // Load OKR plans — scoped to the user being viewed
   const { data: plansData, refetch } = useQuery({
@@ -563,6 +567,34 @@ export default function OKRPlanning() {
     });
     refetch();
     qc.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+  }
+
+  const canDeletePlans =
+    effectiveViewUserId === currentUserId || ORG_FULL_ACCESS_ROLES.includes(workspaceRole);
+
+  function openDeletePlanConfirm(planId) {
+    if (!planId || !canDeletePlans) return;
+    const p = plans.find((x) => x.id === planId);
+    const label = p ? `${p.quarter} ${p.year}${p.title ? ` — ${p.title}` : ''}` : 'this plan';
+    setDeletePlanDialog({ id: planId, label });
+    setDeletePlanError('');
+  }
+
+  async function executeDeletePlan() {
+    if (!deletePlanDialog) return;
+    setDeletePlanLoading(true);
+    setDeletePlanError('');
+    try {
+      await fetchAuthJSON(`${API}/okr-planning/${deletePlanDialog.id}`, { method: 'DELETE' });
+      if (selectedPlanId === deletePlanDialog.id) setSelectedPlanId(null);
+      setDeletePlanDialog(null);
+      await refetch();
+      qc.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+    } catch (err) {
+      setDeletePlanError(err?.message || 'Could not delete plan');
+    } finally {
+      setDeletePlanLoading(false);
+    }
   }
 
   async function addObjective() {
@@ -741,20 +773,44 @@ export default function OKRPlanning() {
 
         {/* Plan selector tabs */}
         {plans.length > 0 && (
-          <div className="flex items-center gap-1 mt-3 overflow-x-auto">
-            {plans.map((p) => (
-                <button
+          <div className="flex items-center gap-1.5 mt-3 overflow-x-auto pb-0.5">
+            {plans.map((p) => {
+              const selected = effectivePlanId === p.id;
+              const showDel = canDeletePlans;
+              return (
+                <div
                   key={p.id}
-                  type="button"
-                  onClick={() => setSelectedPlanId(p.id)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${effectivePlanId === p.id ? 'bg-dos-accent/15 text-dos-accent' : 'text-dos-muted hover:text-dos-text hover:bg-dos-surface2'}`}
+                  className={`flex items-center shrink-0 rounded-lg border transition-colors ${
+                    selected ? 'border-dos-accent/40 bg-dos-accent/15' : 'border-dos-border/60 bg-dos-surface2/40 hover:border-dos-border'
+                  }`}
                 >
-                  {p.quarter} {p.year}
-                  {p.status === 'draft' && <span className="text-[9px] px-1 py-0.5 rounded bg-dos-muted/20 text-dos-muted">draft</span>}
-                  {p.status === 'submitted' && <span className="text-[9px] px-1 py-0.5 rounded bg-dos-warning/20 text-dos-warning">review</span>}
-                  {p.status === 'approved' && <span className="text-[9px] px-1 py-0.5 rounded bg-dos-success/20 text-dos-success">approved</span>}
-                </button>
-            ))}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPlanId(p.id)}
+                    className={`flex items-center gap-1.5 py-1.5 text-xs font-medium whitespace-nowrap ${showDel ? 'pl-3 pr-1 rounded-l-md' : 'px-3 rounded-lg'} ${selected ? 'text-dos-accent' : 'text-dos-muted hover:text-dos-text'}`}
+                  >
+                    {p.quarter} {p.year}
+                    {p.status === 'draft' && <span className="text-[9px] px-1 py-0.5 rounded bg-dos-muted/20 text-dos-muted">draft</span>}
+                    {p.status === 'submitted' && <span className="text-[9px] px-1 py-0.5 rounded bg-dos-warning/20 text-dos-warning">review</span>}
+                    {p.status === 'approved' && <span className="text-[9px] px-1 py-0.5 rounded bg-dos-success/20 text-dos-success">approved</span>}
+                  </button>
+                  {showDel && (
+                    <button
+                      type="button"
+                      aria-label={`Delete plan ${p.quarter} ${p.year}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        openDeletePlanConfirm(p.id);
+                      }}
+                      className="pr-2 pl-1 py-1.5 rounded-r-md text-dos-muted hover:text-dos-danger hover:bg-dos-danger/10 transition-colors"
+                    >
+                      <X size={13} strokeWidth={2} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
         {aiSuggestMsg && (
@@ -876,6 +932,23 @@ export default function OKRPlanning() {
           </>
         )}
       </div>
+
+      <ConfirmDialog
+        open={!!deletePlanDialog}
+        onClose={() => { if (!deletePlanLoading) setDeletePlanDialog(null); }}
+        onConfirm={executeDeletePlan}
+        title="Delete OKR plan?"
+        description={
+          deletePlanDialog
+            ? `All objectives and key results for ${deletePlanDialog.label} will be permanently removed. This cannot be undone.`
+            : ''
+        }
+        error={deletePlanError}
+        confirmLabel="Delete plan"
+        cancelLabel="Cancel"
+        danger
+        loading={deletePlanLoading}
+      />
 
       {showCreateModal && (
         <CreatePlanModal

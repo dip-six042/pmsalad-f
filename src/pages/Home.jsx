@@ -13,7 +13,7 @@ import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle, Clock, CheckCircle, Circle, ArrowRight, Users,
-  Sparkles, Copy, Target, BarChart2, Layers, ExternalLink,
+  Sparkles, Copy, Target, Layers, ExternalLink,
   Calendar, ChevronRight, ChevronDown, Briefcase, X,
 } from 'lucide-react';
 import { useWorkspaceData, useHealthCheck, apiPost } from '../data/useWorkspaceData';
@@ -30,7 +30,6 @@ import AssistantFab from '../components/AssistantFab';
 import PersonalReviewModal from '../components/PersonalReviewModal';
 import ClockWidget from '../components/ClockWidget';
 import UserAvatar from '../components/UserAvatar';
-import { fetchAuthJSON, API } from '../lib/apiClient';
 import { useClockPreferences } from '../context/ClockPreferencesContext';
 
 const MANAGERS = LEADERSHIP_WORKSPACE_ROLES;
@@ -805,7 +804,6 @@ export default function Home() {
   const { workspaceRole } = useWorkspacePersona();
   const [viewScope, setViewScope] = useWorkspaceViewScope();
   const { canBroadenScope, broadScopeTarget } = useLeadershipCapabilities();
-  const [impactScopes, setImpactScopes] = useState(null);
   const { prefs: clockPrefs } = useClockPreferences();
   const [greetingNow, setGreetingNow] = useState(() => new Date());
 
@@ -892,19 +890,6 @@ export default function Home() {
   const orgResolved   = statNodes.filter((n) => n.status === 'resolved').length;
   const orgOverdue    = statNodes.filter((n) => daysPastDue(n) > 0).length;
 
-  useEffect(() => {
-    if (!currentUserId) return;
-    let cancelled = false;
-    fetchAuthJSON(`${API}/okr/impact-scores?user_id=${currentUserId}`)
-      .then((res) => {
-        if (!cancelled) setImpactScopes(res?.scope_scores || null);
-      })
-      .catch(() => {
-        if (!cancelled) setImpactScopes(null);
-      });
-    return () => { cancelled = true; };
-  }, [currentUserId]);
-
   const topStats = isEmployee
     ? [
         { label: 'My Blocked',     value: myBlocked,    color: 'text-dos-danger',  icon: AlertTriangle, linkTo: '/execution/tasks' },
@@ -970,14 +955,6 @@ export default function Home() {
             <StatCard key={s.label} label={s.label} value={s.value} color={s.color} icon={s.icon} linkTo={s.linkTo} />
           ))}
         </div>
-
-        {impactScopes && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-            <StatCard label="Personal Impact" value={impactScopes.personal?.score ?? 0} color="text-dos-accent" icon={Target} sub={`${impactScopes.personal?.task_count ?? impactScopes.personal?.node_count ?? 0} tasks`} />
-            <StatCard label="Department Impact" value={impactScopes.department?.score ?? 0} color="text-dos-warning" icon={Users} sub={`${impactScopes.department?.task_count ?? impactScopes.department?.node_count ?? 0} tasks`} />
-            <StatCard label="Company Impact" value={impactScopes.company?.score ?? 0} color="text-dos-success" icon={BarChart2} sub={`${impactScopes.company?.task_count ?? impactScopes.company?.node_count ?? 0} tasks`} />
-          </div>
-        )}
 
         {/* Meeting assignment banner — shows when meeting commits have tasks for this user */}
         <MeetingReviewCards currentUserId={currentUserId} />

@@ -188,6 +188,7 @@ export default function SettingsOrganization() {
       rbac_tier: m.rbac_tier || 'contributor',
       job_title: m.job_title || '',
       role_type: m.role_type || null,
+      manager_id: m.manager_id ?? null,
       userId: m.id,
     }));
     return { departments, members, pendingInvites: [] };
@@ -630,6 +631,7 @@ export default function SettingsOrganization() {
             </div>
             <MemberRows
               members={filteredMembers}
+              allMembers={overviewData?.members || []}
               departments={deptNames}
               onSaved={invalidateAll}
               readOnly={!orgAdminAvailable}
@@ -644,7 +646,7 @@ export default function SettingsOrganization() {
 }
 
 function MemberRows({
-  members, departments, onSaved, expandedMemberIds, setExpandedMemberIds, readOnly,
+  members, allMembers, departments, onSaved, expandedMemberIds, setExpandedMemberIds, readOnly,
 }) {
   const queryClient = useQueryClient();
   const afterSave = () => {
@@ -658,6 +660,7 @@ function MemberRows({
         <MemberRow
           key={m.id}
           member={m}
+          allMembers={allMembers}
           departments={departments}
           onSaved={afterSave}
           readOnly={readOnly}
@@ -672,37 +675,53 @@ function MemberRows({
   );
 }
 
-function MemberRow({ member, departments, onSaved, expanded, setExpanded, readOnly }) {
+function MemberRow({ member, allMembers, departments, onSaved, expanded, setExpanded, readOnly }) {
   const queryClient = useQueryClient();
   const [department, setDepartment] = useState(member.department || '');
   const [rbac_tier, setRbacTier] = useState(() => normalizeRbacTierFromCsv(member.rbac_tier));
   const [job_title, setJobTitle] = useState(member.job_title || '');
   const [name, setName] = useState(member.name || '');
+  const [manager_id, setManagerId] = useState(member.manager_id ? String(member.manager_id) : '');
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
   const [removeOpen, setRemoveOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
+
+  const managerOptions = useMemo(() => {
+    const list = Array.isArray(allMembers) ? allMembers : [];
+    return [...list]
+      .filter((x) => x.id !== member.id)
+      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' }));
+  }, [allMembers, member.id]);
 
   React.useEffect(() => {
     setDepartment(member.department || '');
     setRbacTier(normalizeRbacTierFromCsv(member.rbac_tier));
     setJobTitle(member.job_title || '');
     setName(member.name || '');
+    setManagerId(member.manager_id ? String(member.manager_id) : '');
   }, [member]);
 
   const tierLocked = isOwnerOrAdminTier(member.rbac_tier);
   const isCeo = member.role_type === 'ceo';
+  const savedManagerId = member.manager_id ? String(member.manager_id) : '';
   const dirty =
     department !== (member.department || '')
     || (!tierLocked && rbac_tier !== normalizeRbacTierFromCsv(member.rbac_tier))
     || job_title !== (member.job_title || '')
-    || name !== (member.name || '');
+    || name !== (member.name || '')
+    || manager_id !== savedManagerId;
 
   async function save() {
     setSaving(true);
     setErr('');
     try {
-      const body = { name, job_title, department };
+      const body = {
+        name,
+        job_title,
+        department,
+        manager_id: manager_id || null,
+      };
       if (!tierLocked) body.rbac_tier = rbac_tier;
       await patchOrgMember(member.id, body);
       onSaved();
@@ -789,6 +808,26 @@ function MemberRow({ member, departments, onSaved, expanded, setExpanded, readOn
                   ))}
                 </select>
               )}
+            </div>
+            <div className="sm:col-span-2 lg:col-span-4">
+              <label className="text-[9px] text-dos-muted uppercase">Reports to (org chart)</label>
+              <select
+                value={manager_id}
+                onChange={(e) => setManagerId(e.target.value)}
+                disabled={readOnly}
+                className="input-field mt-0.5 text-xs bg-white/80 max-w-xl"
+              >
+                <option value="">— None (root of chart) —</option>
+                {managerOptions.map((opt) => (
+                  <option key={opt.id} value={String(opt.id)}>
+                    {opt.name || opt.email}
+                    {opt.job_title ? ` · ${opt.job_title}` : ''}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[10px] text-dos-muted mt-1 leading-relaxed">
+                Sets who this person reports to on People → Org Chart. Leave empty for a top-level role (e.g. CEO).
+              </p>
             </div>
           </div>
           {err && <p className="text-[10px] text-red-600">{err}</p>}

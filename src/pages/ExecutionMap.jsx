@@ -1066,16 +1066,13 @@ function ProjectSelector({ projects, selectedProjectId, setSelectedProjectId }) 
   return (
     <div className="flex items-center gap-1.5">
       <span className="text-[10px] text-dos-muted hidden lg:block">Project:</span>
-      <div className="relative">
-        <select
-          value={selectedProjectId || ''}
-          onChange={(e) => setSelectedProjectId(e.target.value)}
-          className="appearance-none pl-3 pr-7 py-1.5 text-xs font-medium bg-dos-surface2 border border-dos-border rounded-lg text-dos-text focus:outline-none focus:border-dos-accent hover:border-dos-border/80 transition-all cursor-pointer"
-        >
-          {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-        <ChevronDown size={10} className="absolute right-2 top-1/2 -translate-y-1/2 text-dos-muted pointer-events-none" />
-      </div>
+      <select
+        value={selectedProjectId || ''}
+        onChange={(e) => setSelectedProjectId(e.target.value)}
+        className="text-xs font-medium bg-dos-surface2 border border-dos-border rounded-lg text-dos-text pl-3 py-1.5 min-w-[8rem] max-w-[14rem] truncate"
+      >
+        {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </select>
       {selected && (
         <span className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded border ${
           selected.status === 'active' ? 'text-dos-accent border-dos-accent/20 bg-dos-accent/8' : 'text-dos-muted border-dos-border'

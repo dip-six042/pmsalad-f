@@ -19,12 +19,14 @@ function ScoreRing({ score, size = 'md', label }) {
   const px = sizes[size] || 64;
   const r = px * 0.38;
   const circumference = 2 * Math.PI * r;
-  const filled = circumference * (score / 100);
+  const n = Number(score);
+  const safeScore = Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 0;
+  const filled = circumference * (safeScore / 100);
   const gap = circumference - filled;
 
   let stroke = '#22c55e';
-  if (score < 40) stroke = '#ef4444';
-  else if (score < 65) stroke = '#f59e0b';
+  if (safeScore < 40) stroke = '#ef4444';
+  else if (safeScore < 65) stroke = '#f59e0b';
 
   return (
     <div className="flex flex-col items-center gap-1">
@@ -44,7 +46,7 @@ function ScoreRing({ score, size = 'md', label }) {
           fontSize={px * 0.22} fontFamily="monospace" fontWeight="600"
           stroke="white" strokeWidth="3" strokeLinejoin="round" paintOrder="stroke"
           fill="var(--dos-text)">
-          {score}
+          {safeScore}
         </text>
       </svg>
       {label && <div className="text-[10px] text-dos-muted uppercase tracking-wider text-center">{label}</div>}
@@ -404,8 +406,35 @@ function DepartmentView({ departments }) {
 // COMPANY VIEW
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** Backend may send strings, objects, or `{ ...stringCharSpread, project_id }` from context-builder. */
+function formatSuccessMetricLine(metric) {
+  if (metric == null) return '';
+  if (typeof metric === 'string' || typeof metric === 'number' || typeof metric === 'boolean') {
+    return String(metric);
+  }
+  if (typeof metric === 'object') {
+    const t = metric.title ?? metric.description ?? metric.text ?? metric.name ?? metric.metric;
+    if (t != null && String(t).trim() !== '') return String(t);
+    const numKeys = Object.keys(metric)
+      .filter((k) => /^\d+$/.test(k))
+      .sort((a, b) => Number(a) - Number(b));
+    if (numKeys.length > 0) {
+      const reconstructed = numKeys.map((k) => metric[k]).join('');
+      if (reconstructed) {
+        const prefix = metric.project_name ? `${metric.project_name}: ` : '';
+        return `${prefix}${reconstructed}`;
+      }
+    }
+    if (metric.project_name) return String(metric.project_name);
+    return '—';
+  }
+  return String(metric);
+}
+
 function CompanyView({ company }) {
-  const { okrs, success_metrics, project_goal } = company;
+  const safeCompany = company && typeof company === 'object' ? company : {};
+  const { okrs, success_metrics, project_goal } = safeCompany;
+  const metricsList = Array.isArray(success_metrics) ? success_metrics : [];
 
   return (
     <div className="space-y-4">
@@ -490,12 +519,12 @@ function CompanyView({ company }) {
               </div>
             </div>
           )}
-          {okrs?.individual?.length > 0 && (
+          {Array.isArray(okrs?.individual) && okrs.individual.length > 0 && (
             <div>
               <div className="text-[10px] text-dos-muted uppercase tracking-wider mb-2 font-medium">Individual OKRs</div>
               <div className="space-y-2">
-                {okrs.individual.map((okr) => (
-                  <div key={okr.id} className="flex items-center gap-3">
+                {okrs.individual.map((okr, idx) => (
+                  <div key={okr.id ?? `ind-okr-${idx}`} className="flex items-center gap-3">
                     <div className="flex-1 min-w-0">
                       <div className="text-xs text-dos-text truncate">{okr.title}</div>
                     </div>
@@ -519,17 +548,17 @@ function CompanyView({ company }) {
         </div>
       </div>
 
-      {success_metrics?.length > 0 && (
+      {metricsList.length > 0 && (
         <div className="card">
           <div className="text-xs text-dos-muted uppercase tracking-wider mb-3 font-medium">Project Success Metrics</div>
           <div className="text-xs text-dos-muted mb-2 leading-relaxed">
             These are the criteria this project must meet to be considered successful. The impact scoring system weights work that directly contributes to these metrics more heavily.
           </div>
           <div className="space-y-1.5">
-            {success_metrics.map((metric, i) => (
+            {metricsList.map((metric, i) => (
               <div key={i} className="flex items-start gap-2">
                 <span className="text-dos-accent mt-0.5 flex-shrink-0">·</span>
-                <span className="text-sm text-dos-text">{metric}</span>
+                <span className="text-sm text-dos-text">{formatSuccessMetricLine(metric)}</span>
               </div>
             ))}
           </div>

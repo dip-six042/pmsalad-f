@@ -14,6 +14,7 @@ import RequireAuth from './components/RequireAuth';
 import BootstrapSplashGate from './components/BootstrapSplashGate';
 import RoleRouteGuard from './components/RoleRouteGuard';
 import WorkspaceRoleSync from './components/WorkspaceRoleSync';
+import IdleSessionWatcher from './components/IdleSessionWatcher';
 
 import Home from './pages/Home';
 import ExecutionMap from './pages/ExecutionMap';
@@ -99,6 +100,7 @@ function AppShell() {
 function AuthenticatedTree() {
   return (
     <>
+      <IdleSessionWatcher />
       <WorkspaceRoleSync />
       <RoleRouteGuard>
         <AppShell />

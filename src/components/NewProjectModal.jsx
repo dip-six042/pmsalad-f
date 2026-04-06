@@ -1,5 +1,15 @@
-import React, { useState } from 'react';
-import { X, Plus, Trash2, ChevronRight, ChevronLeft, Save } from 'lucide-react';
+import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
+import {
+  X,
+  Plus,
+  Trash2,
+  ChevronRight,
+  ChevronLeft,
+  ChevronDown,
+  Save,
+  Search,
+  User,
+} from 'lucide-react';
 import { API } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
 import LogoActionOverlay from './LogoActionOverlay';
@@ -37,6 +47,189 @@ function TagInput({ values, onChange, placeholder }) {
               </button>
             </span>
           ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function matchesMemberQuery(m, q) {
+  if (!q) return true;
+  const s = q.trim().toLowerCase();
+  const email = String(m.email || '').toLowerCase();
+  const name = String(m.name || '').toLowerCase();
+  return email.includes(s) || name.includes(s);
+}
+
+/**
+ * Searchable member picker (filter by email or name). Fixed-position panel avoids modal overflow clipping.
+ */
+function StakeholderMemberPicker({ members, value, onChange, excludedIds }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const anchorRef = useRef(null);
+  const panelRef = useRef(null);
+  const [panelPos, setPanelPos] = useState({ top: 0, left: 0, width: 320 });
+
+  const excluded = useMemo(() => new Set((excludedIds || []).map(String)), [excludedIds]);
+
+  const selected = useMemo(
+    () => members.find((m) => String(m.id) === String(value)),
+    [members, value],
+  );
+
+  const filtered = useMemo(() => {
+    return members.filter((m) => {
+      const id = String(m.id);
+      if (excluded.has(id) && id !== String(value)) return false;
+      return matchesMemberQuery(m, query);
+    });
+  }, [members, query, excluded, value]);
+
+  const updatePanelPosition = () => {
+    const el = anchorRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const w = Math.max(r.width, 280);
+    setPanelPos({
+      top: r.bottom + 6,
+      left: r.left,
+      width: Math.min(w, window.innerWidth - r.left - 16),
+    });
+  };
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePanelPosition();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    updatePanelPosition();
+    const onScroll = () => updatePanelPosition();
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onScroll);
+    return () => {
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onDoc(e) {
+      const t = e.target;
+      if (anchorRef.current?.contains(t)) return;
+      if (panelRef.current?.contains(t)) return;
+      setOpen(false);
+    }
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onKey(e) {
+      if (e.key === 'Escape') setOpen(false);
+    }
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) setQuery('');
+  }, [open]);
+
+  return (
+    <div className="relative min-w-0" ref={anchorRef}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="relative input-field text-sm w-full min-h-[2.75rem] py-2.5 pl-3 pr-10 text-left flex items-center gap-2 bg-dos-surface border border-dos-border rounded-lg hover:border-dos-accent/40 transition-colors"
+        aria-expanded={open}
+        aria-haspopup="listbox"
+      >
+        <User size={16} className="shrink-0 text-dos-muted" aria-hidden />
+        <span className={`truncate flex-1 ${selected ? 'text-dos-text' : 'text-dos-muted'}`}>
+          {selected ? (
+            <span className="flex flex-col items-start gap-0.5 min-w-0">
+              <span className="font-medium truncate w-full">{selected.name}</span>
+              <span className="text-xs text-dos-muted font-normal truncate w-full">{selected.email}</span>
+            </span>
+          ) : (
+            'Search by email or name…'
+          )}
+        </span>
+        <ChevronDown
+          className={`pointer-events-none absolute right-3 top-1/2 h-5 w-5 -translate-y-1/2 text-dos-muted shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
+          aria-hidden
+        />
+      </button>
+
+      {open && (
+        <div
+          ref={panelRef}
+          className="fixed z-[100] flex flex-col max-h-[min(320px,calc(100vh-5rem))] rounded-xl border border-dos-border bg-dos-surface shadow-[0_16px_48px_rgba(0,0,0,0.18)] ring-1 ring-black/5 overflow-hidden"
+          style={{
+            top: panelPos.top,
+            left: panelPos.left,
+            width: panelPos.width,
+          }}
+          role="listbox"
+        >
+          <div className="p-2 border-b border-dos-border bg-dos-surface2/40">
+            <div className="relative">
+              <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-dos-muted pointer-events-none" aria-hidden />
+              <input
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Type email or name…"
+                className="w-full rounded-lg border border-dos-border bg-dos-surface py-2 pl-9 pr-3 text-sm text-dos-text placeholder:text-dos-muted/70 outline-none focus:ring-2 focus:ring-dos-accent/30"
+                aria-label="Filter members"
+              />
+            </div>
+            <p className="text-[10px] text-dos-muted mt-1.5 px-0.5">Showing people not already added in another row.</p>
+          </div>
+          <ul className="overflow-y-auto overscroll-contain py-1 max-h-[220px]">
+            {value ? (
+              <li className="border-b border-dos-border/60">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChange('');
+                    setOpen(false);
+                  }}
+                  className="w-full text-left px-3 py-2 text-xs text-dos-muted hover:bg-dos-surface2 hover:text-dos-text transition-colors"
+                >
+                  Clear selection
+                </button>
+              </li>
+            ) : null}
+            {filtered.length === 0 ? (
+              <li className="px-3 py-6 text-center text-xs text-dos-muted">No matches. Try another email or name.</li>
+            ) : (
+              filtered.map((m) => (
+                <li key={m.id}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={String(m.id) === String(value)}
+                    onClick={() => {
+                      onChange(m.id);
+                      setOpen(false);
+                    }}
+                    className={`w-full text-left px-3 py-2.5 text-sm transition-colors border-l-2 border-transparent hover:bg-dos-accent/10 hover:border-dos-accent/50 ${
+                      String(m.id) === String(value) ? 'bg-dos-accent/5 border-dos-accent' : ''
+                    }`}
+                  >
+                    <div className="font-medium text-dos-text truncate">{m.name}</div>
+                    <div className="text-xs text-dos-muted truncate mt-0.5">{m.email}</div>
+                  </button>
+                </li>
+              ))
+            )}
+          </ul>
         </div>
       )}
     </div>
@@ -160,23 +353,55 @@ export default function NewProjectModal({ members, onClose, onSuccess }) {
               <div>
                 <label className="text-[10px] text-dos-muted uppercase tracking-wider block mb-1">Stakeholders</label>
                 <p className="text-[10px] text-dos-muted/90 mb-2 leading-relaxed">You are the project owner. Add teammates below; the org CEO is still merged automatically on the server.</p>
-                <div className="space-y-2">
+                <div className="space-y-3">
+                  <div className="hidden sm:grid sm:grid-cols-[1fr_minmax(13rem,auto)_2.5rem] gap-2 items-end text-[10px] font-medium uppercase tracking-wider text-dos-muted px-0.5">
+                    <span>Team member</span>
+                    <span>Role on project</span>
+                    <span className="sr-only">Remove</span>
+                  </div>
                   {stakeholders.map((s, i) => (
-                    <div key={i} className="flex gap-2">
-                      <select value={s.member_id || ''} onChange={(e) => setStakeholders(stakeholders.map((x, j) => j === i ? { ...x, member_id: e.target.value } : x))} className="input-field text-xs flex-1">
-                        <option value="">Select member...</option>
-                        {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                      </select>
-                      <select value={s.role || 'contributor'} onChange={(e) => setStakeholders(stakeholders.map((x, j) => j === i ? { ...x, role: e.target.value } : x))} className="input-field text-xs w-32">
-                        <option value="owner">Owner</option>
-                        <option value="technical_lead">Tech Lead</option>
-                        <option value="product_manager">PM</option>
-                        <option value="compliance_approver">Compliance</option>
-                        <option value="contributor">Contributor</option>
-                      </select>
-                      <button type="button" onClick={() => setStakeholders(stakeholders.filter((_, j) => j !== i))} className="text-dos-muted hover:text-dos-danger">
-                        <Trash2 size={12} />
-                      </button>
+                    <div
+                      key={i}
+                      className="flex flex-col gap-2 sm:grid sm:grid-cols-[1fr_minmax(13rem,auto)_2.5rem] sm:items-end sm:gap-2 rounded-lg border border-dos-border/60 bg-dos-surface2/20 p-3 sm:p-2 sm:border-0 sm:bg-transparent"
+                    >
+                      <div className="min-w-0">
+                        <label className="text-[10px] font-medium uppercase tracking-wider text-dos-muted mb-1 block sm:hidden">Team member</label>
+                        <StakeholderMemberPicker
+                          members={members}
+                          value={s.member_id || ''}
+                          onChange={(memberId) => setStakeholders(
+                            stakeholders.map((x, j) => (j === i ? { ...x, member_id: memberId } : x)),
+                          )}
+                          excludedIds={stakeholders
+                            .map((x, j) => (j !== i ? x.member_id : null))
+                            .filter(Boolean)}
+                        />
+                      </div>
+                      <div className="min-w-0 w-full sm:w-auto">
+                        <label className="text-[10px] font-medium uppercase tracking-wider text-dos-muted mb-1 block sm:hidden">Role on project</label>
+                        <select
+                          value={s.role || 'contributor'}
+                          onChange={(e) => setStakeholders(stakeholders.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)))}
+                          className="input-field text-sm w-full min-h-[2.75rem] py-2.5 pl-3 cursor-pointer bg-dos-surface"
+                          aria-label="Stakeholder role"
+                        >
+                          <option value="owner">Owner</option>
+                          <option value="technical_lead">Tech Lead</option>
+                          <option value="product_manager">Product manager (PM)</option>
+                          <option value="compliance_approver">Compliance</option>
+                          <option value="contributor">Contributor</option>
+                        </select>
+                      </div>
+                      <div className="flex justify-end sm:justify-center sm:pb-1">
+                        <button
+                          type="button"
+                          onClick={() => setStakeholders(stakeholders.filter((_, j) => j !== i))}
+                          className="rounded-lg p-2 text-dos-muted hover:bg-dos-surface2 hover:text-dos-danger transition-colors"
+                          aria-label="Remove stakeholder"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
                     </div>
                   ))}
                   <button type="button" onClick={() => setStakeholders([...stakeholders, { member_id: '', role: 'contributor' }])} className="text-xs text-dos-accent hover:underline flex items-center gap-1">
@@ -201,10 +426,28 @@ export default function NewProjectModal({ members, onClose, onSuccess }) {
                 <label className="text-[10px] text-dos-muted uppercase tracking-wider block mb-2">Milestones</label>
                 <div className="space-y-2">
                   {milestones.map((ms, i) => (
-                    <div key={i} className="flex gap-2">
-                      <input value={ms.title} onChange={(e) => setMilestones(milestones.map((x, j) => j === i ? { ...x, title: e.target.value } : x))} className="input-field text-xs flex-1" placeholder="Milestone title" />
-                      <input type="date" value={ms.date} onChange={(e) => setMilestones(milestones.map((x, j) => j === i ? { ...x, date: e.target.value } : x))} className="input-field text-xs w-36" />
-                      <button type="button" onClick={() => setMilestones(milestones.filter((_, j) => j !== i))} className="text-dos-muted hover:text-dos-danger">
+                    <div
+                      key={i}
+                      className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_9.5rem_2.25rem] sm:items-center sm:gap-2"
+                    >
+                      <input
+                        value={ms.title}
+                        onChange={(e) => setMilestones(milestones.map((x, j) => j === i ? { ...x, title: e.target.value } : x))}
+                        className="input-field text-xs min-w-0 w-full"
+                        placeholder="Milestone title"
+                      />
+                      <input
+                        type="date"
+                        value={ms.date}
+                        onChange={(e) => setMilestones(milestones.map((x, j) => j === i ? { ...x, date: e.target.value } : x))}
+                        className="input-field text-xs w-full min-w-0"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setMilestones(milestones.filter((_, j) => j !== i))}
+                        className="justify-self-end text-dos-muted hover:text-dos-danger sm:justify-self-center p-1"
+                        aria-label="Remove milestone"
+                      >
                         <Trash2 size={12} />
                       </button>
                     </div>
@@ -218,14 +461,32 @@ export default function NewProjectModal({ members, onClose, onSuccess }) {
                 <label className="text-[10px] text-dos-muted uppercase tracking-wider block mb-2">Risks</label>
                 <div className="space-y-2">
                   {risks.map((r, i) => (
-                    <div key={i} className="flex gap-2">
-                      <input value={r.description} onChange={(e) => setRisks(risks.map((x, j) => j === i ? { ...x, description: e.target.value } : x))} className="input-field text-xs flex-1" placeholder="Risk description" />
-                      <select value={r.severity} onChange={(e) => setRisks(risks.map((x, j) => j === i ? { ...x, severity: e.target.value } : x))} className="input-field text-xs w-28">
+                    <div
+                      key={i}
+                      className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_7.5rem_2.25rem] sm:items-center sm:gap-2"
+                    >
+                      <input
+                        value={r.description}
+                        onChange={(e) => setRisks(risks.map((x, j) => j === i ? { ...x, description: e.target.value } : x))}
+                        className="input-field text-xs min-w-0 w-full"
+                        placeholder="Risk description"
+                      />
+                      <select
+                        value={r.severity}
+                        onChange={(e) => setRisks(risks.map((x, j) => j === i ? { ...x, severity: e.target.value } : x))}
+                        className="input-field text-xs w-full min-w-0"
+                        aria-label="Risk severity"
+                      >
                         <option value="low">Low</option>
                         <option value="medium">Medium</option>
                         <option value="high">High</option>
                       </select>
-                      <button type="button" onClick={() => setRisks(risks.filter((_, j) => j !== i))} className="text-dos-muted hover:text-dos-danger">
+                      <button
+                        type="button"
+                        onClick={() => setRisks(risks.filter((_, j) => j !== i))}
+                        className="justify-self-end text-dos-muted hover:text-dos-danger sm:justify-self-center p-1"
+                        aria-label="Remove risk"
+                      >
                         <Trash2 size={12} />
                       </button>
                     </div>

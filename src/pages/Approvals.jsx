@@ -670,19 +670,16 @@ export default function Approvals() {
           {projectsWithApprovals.length > 0 && (
             <div className="flex items-center gap-1.5">
               <Filter size={11} className="text-dos-muted" />
-              <div className="relative">
-                <select
-                  value={projectFilter}
-                  onChange={e => setProjectFilter(e.target.value)}
-                  className="appearance-none pl-2.5 pr-7 py-1.5 text-xs font-medium bg-dos-surface2 border border-dos-border rounded-lg text-dos-text focus:outline-none focus:border-dos-accent hover:border-dos-muted transition-all cursor-pointer"
-                >
-                  <option value="all">All projects</option>
-                  {projectsWithApprovals.map(p => (
-                    <option key={p.id} value={p.id}>{p.name}</option>
-                  ))}
-                </select>
-                <ChevronDown size={10} className="absolute right-2 top-1/2 -translate-y-1/2 text-dos-muted pointer-events-none" />
-              </div>
+              <select
+                value={projectFilter}
+                onChange={e => setProjectFilter(e.target.value)}
+                className="pl-2.5 py-1.5 text-xs font-medium bg-dos-surface2 border border-dos-border rounded-lg text-dos-text max-w-[14rem]"
+              >
+                <option value="all">All projects</option>
+                {projectsWithApprovals.map(p => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
             </div>
           )}
           {/* Tab switcher */}

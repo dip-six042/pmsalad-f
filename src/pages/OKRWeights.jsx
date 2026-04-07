@@ -767,7 +767,7 @@ export default function OKRWeights() {
       <LogoActionOverlay open={loading} message="Recalculating scores…" />
       <PageHeader
         title="OKR &amp; Impact Scoring"
-        subtitle="Two distinct scores per node: Work Impact (how important) and Contribution (how well executed)"
+        subtitle="Two distinct scores per task: Work Impact (how important) and Contribution (how well executed)"
       >
         <AILabel />
       </PageHeader>

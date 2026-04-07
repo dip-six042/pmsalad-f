@@ -53,7 +53,7 @@ export default function CommandPalette() {
     label: n.title,
     sublabel: `${n.status} · ${n.phase}`,
     path: `/execution/map`,
-    section: 'Nodes',
+    section: 'Tasks',
     icon: Map,
     nodeId: n.id,
   }));
@@ -116,7 +116,7 @@ export default function CommandPalette() {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search pages, nodes, people…"
+            placeholder="Search pages, tasks, people…"
             className="flex-1 bg-transparent text-dos-text text-sm placeholder:text-dos-muted/60 outline-none"
           />
           <kbd className="text-[10px] text-dos-muted bg-dos-surface2 border border-dos-border px-1.5 py-0.5 rounded font-mono">ESC</kbd>

@@ -442,7 +442,7 @@ export default function SetupWorkspaceModal({ projectId, project, onClose, onSuc
                               {[
                                 { field: 'suggest_dependency', label: 'Suggest creating a dependency task', hint: 'Prompt the user to add a prerequisite in the graph, assigned to whoever is blocking' },
                                 { field: 'suggest_approval',   label: 'Suggest creating an approval task instead', hint: 'If the blocker is an approval event, create an approval task and route it to the approver' },
-                                { field: 'auto_insert',        label: 'Auto-insert dependency before blocked task in graph', hint: 'Automatically positions the new task as a prerequisite node' },
+                                { field: 'auto_insert',        label: 'Auto-insert dependency before blocked task in graph', hint: 'Automatically positions the new task as a prerequisite in the graph' },
                               ].map(({ field, label, hint }) => (
                                 <label key={field} className="flex items-start gap-2.5 cursor-pointer">
                                   <input

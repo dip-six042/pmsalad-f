@@ -12,6 +12,8 @@ import {
   Camera,
   Layers,
   Lock,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -264,6 +266,9 @@ function ChangePasswordSection() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showCurrentPw, setShowCurrentPw] = useState(false);
+  const [showNewPw, setShowNewPw] = useState(false);
+  const [showConfirmPw, setShowConfirmPw] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const [saving, setSaving] = useState(false);
@@ -320,47 +325,80 @@ function ChangePasswordSection() {
         {msg && <p className="text-xs text-dos-success">{msg}</p>}
         <div>
           <label className="text-[10px] font-medium text-dos-muted uppercase tracking-wider">Current password</label>
-          <input
-            type="password"
-            autoComplete="current-password"
-            value={currentPassword}
-            onChange={(e) => {
-              setCurrentPassword(e.target.value);
-              setErr('');
-              setMsg('');
-            }}
-            className="input-field w-full text-xs mt-1"
-          />
+          <div className="relative mt-1">
+            <input
+              type={showCurrentPw ? 'text' : 'password'}
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => {
+                setCurrentPassword(e.target.value);
+                setErr('');
+                setMsg('');
+              }}
+              className="input-field w-full text-xs !pr-10"
+            />
+            <button
+              type="button"
+              onClick={() => setShowCurrentPw((v) => !v)}
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-dos-muted hover:bg-dos-surface2 hover:text-dos-text"
+              aria-label={showCurrentPw ? 'Hide password' : 'Show password'}
+              aria-pressed={showCurrentPw}
+            >
+              {showCurrentPw ? <EyeOff size={16} strokeWidth={2} /> : <Eye size={16} strokeWidth={2} />}
+            </button>
+          </div>
         </div>
         <div>
           <label className="text-[10px] font-medium text-dos-muted uppercase tracking-wider">New password</label>
-          <input
-            type="password"
-            autoComplete="new-password"
-            value={newPassword}
-            onChange={(e) => {
-              setNewPassword(e.target.value);
-              setErr('');
-              setMsg('');
-            }}
-            className="input-field w-full text-xs mt-1"
-            minLength={8}
-          />
+          <div className="relative mt-1">
+            <input
+              type={showNewPw ? 'text' : 'password'}
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => {
+                setNewPassword(e.target.value);
+                setErr('');
+                setMsg('');
+              }}
+              className="input-field w-full text-xs !pr-10"
+              minLength={8}
+            />
+            <button
+              type="button"
+              onClick={() => setShowNewPw((v) => !v)}
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-dos-muted hover:bg-dos-surface2 hover:text-dos-text"
+              aria-label={showNewPw ? 'Hide password' : 'Show password'}
+              aria-pressed={showNewPw}
+            >
+              {showNewPw ? <EyeOff size={16} strokeWidth={2} /> : <Eye size={16} strokeWidth={2} />}
+            </button>
+          </div>
         </div>
         <div>
           <label className="text-[10px] font-medium text-dos-muted uppercase tracking-wider">Confirm new password</label>
-          <input
-            type="password"
-            autoComplete="new-password"
-            value={confirmPassword}
-            onChange={(e) => {
-              setConfirmPassword(e.target.value);
-              setErr('');
-              setMsg('');
-            }}
-            className="input-field w-full text-xs mt-1"
-            minLength={8}
-          />
+          <div className="relative mt-1">
+            <input
+              type={showConfirmPw ? 'text' : 'password'}
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(e) => {
+                setConfirmPassword(e.target.value);
+                setErr('');
+                setMsg('');
+              }}
+              className="input-field w-full text-xs !pr-10"
+              minLength={8}
+            />
+            <button
+              type="button"
+              onClick={() => setShowConfirmPw((v) => !v)}
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-dos-muted hover:bg-dos-surface2 hover:text-dos-text"
+              aria-label={showConfirmPw ? 'Hide password' : 'Show password'}
+              aria-pressed={showConfirmPw}
+            >
+              {showConfirmPw ? <EyeOff size={16} strokeWidth={2} /> : <Eye size={16} strokeWidth={2} />}
+            </button>
+          </div>
         </div>
         <button type="submit" disabled={saving} className="btn-primary text-xs px-4">
           {saving ? 'Saving…' : 'Update password'}

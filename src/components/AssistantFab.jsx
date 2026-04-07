@@ -4,9 +4,9 @@ import { useApp } from '../context/AppContext';
 
 export default function AssistantFab() {
   const navigate = useNavigate();
-  const { drawerNodeId } = useApp();
+  const { drawerTaskId } = useApp();
 
-  if (drawerNodeId) return null;
+  if (drawerTaskId) return null;
 
   const handleClick = () => {
     const ts = Date.now();

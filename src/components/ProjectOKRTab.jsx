@@ -1254,7 +1254,7 @@ export default function ProjectOKRTab({ project }) {
   const effectivePlanId = selectedPlanId || plans[0]?.id || null;
   const plan            = plans.find((p) => p.id === effectivePlanId) || null;
 
-  // ── Linkable nodes: this project's nodes + contributor's own external nodes ─
+  // ── Linkable tasks: this project's tasks + contributor's own external tasks ─
   const projectNodeIds = new Set([
     ...(project?.node_ids || []),
     ...(project?.tasks || []).map((n) => n.id),

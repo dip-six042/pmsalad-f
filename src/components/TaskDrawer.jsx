@@ -181,7 +181,7 @@ const SLACK_ACTIVITIES = {
   node_006: [
     { status: 'done',        text: 'Spark streaming job scaffold pushed to feature-pipeline branch',           channel: '#backend-eng',      date: 'Mar 12', person: 'Chidi Obi',     confidence: 85 },
     { status: 'in_progress', text: 'Integrating windowed aggregations for real-time feature delivery',        channel: '#backend-eng',      date: 'Mar 16', person: 'Chidi Obi',     confidence: 80 },
-    { status: 'blocked',     text: 'Feature store write path blocked on Redis provisioning (node_002)',       channel: '#fraud-detection',  date: 'Mar 17', person: 'Ada Okonkwo',   confidence: 92 },
+    { status: 'blocked',     text: 'Feature store write path blocked on Redis provisioning (task_002)',       channel: '#fraud-detection',  date: 'Mar 17', person: 'Ada Okonkwo',   confidence: 92 },
   ],
   node_007: [
     { status: 'done',        text: 'Reviewed existing Jira audit workflow with Amara for reuse opportunity',  channel: '#compliance',       date: 'Mar 13', person: 'Amara Nwosu',   confidence: 74 },
@@ -640,7 +640,7 @@ function ConnectionsTab({ node, allNodes, openDrawer }) {
 
 // ── Main drawer ───────────────────────────────────────────────────────────────
 export default function TaskDrawer() {
-  const { drawerNodeId, currentUserId, openDrawer, closeDrawer, resolveOwner, setOwnerOverride } = useApp();
+  const { drawerTaskId, currentUserId, openDrawer, closeDrawer, resolveOwner, setOwnerOverride } = useApp();
   const { workspaceRole } = useWorkspacePersona();
   const { T, TC } = useTerminology();
   const canApprove = workspaceRole === WORKSPACE_ROLE.HEAD_OF_DEPARTMENT || ORG_FULL_ACCESS_ROLES.includes(workspaceRole);
@@ -662,7 +662,7 @@ export default function TaskDrawer() {
   const [showWikiModal, setShowWikiModal] = useState(false);
   const statusMenuRef = useRef(null);
 
-  const node = drawerNodeId ? (data?.tasks || []).find((n) => n.id === drawerNodeId) : null;
+  const node = drawerTaskId ? (data?.tasks || []).find((n) => n.id === drawerTaskId) : null;
   const allNodes = data?.tasks || [];
   const members = data?.team_members || [];
   const meetings = data?.meetings || [];
@@ -749,18 +749,18 @@ export default function TaskDrawer() {
     setEscalationRequired(false);
     setEscalationPrefill(null);
     setStatusMenuOpen(false);
-  }, [drawerNodeId]);
+  }, [drawerTaskId]);
 
   // Load nudge count from backend when node opens
   useEffect(() => {
-    if (!drawerNodeId || !currentUserId) return;
-    fetchAuthJSON(`${API}/tasks/${drawerNodeId}/nudge-status?user_id=${currentUserId}`)
+    if (!drawerTaskId || !currentUserId) return;
+    fetchAuthJSON(`${API}/tasks/${drawerTaskId}/nudge-status?user_id=${currentUserId}`)
       .then((d) => {
         setNudgeCount(d.nudge_count || 0);
         setEscalationRequired(!!d.escalation_required);
       })
       .catch(() => {});
-  }, [drawerNodeId, currentUserId]);
+  }, [drawerTaskId, currentUserId]);
 
   // Close status menu on outside click
   useEffect(() => {
@@ -851,7 +851,7 @@ export default function TaskDrawer() {
     return () => window.removeEventListener('keydown', onKey);
   }, [closeDrawer]);
 
-  if (!drawerNodeId) return null;
+  if (!drawerTaskId) return null;
 
   const owner = resolveOwner(node, members);
 

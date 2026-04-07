@@ -31,12 +31,12 @@ html, body, #root {
   --dos-success:  13  138 95;    /* #0D8A5F */
   --dos-blue:     16  101 197;   /* #1065C5 */
 
-  /* Inline-style helpers (used in ReactFlow node cards, canvas) */
+  /* Inline-style helpers (used in ReactFlow task cards, canvas) */
   --dos-canvas-bg:           #E8ECF5;
   --dos-canvas-grid:         #D0D7E8;
-  --dos-node-task-bg:        #EEF3FF;
-  --dos-node-dependency-bg:  #EDFAFA;
-  --dos-node-approval-bg:    #FFFBF0;
+  --dos-exec-task-bg:        #EEF3FF;
+  --dos-exec-dependency-bg:  #EDFAFA;
+  --dos-exec-approval-bg:    #FFFBF0;
 
   color-scheme: light;
 }

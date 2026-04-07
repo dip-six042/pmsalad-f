@@ -60,6 +60,9 @@ export default function Login() {
   const [modalCurrentPassword, setModalCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showModalCurrentPw, setShowModalCurrentPw] = useState(false);
+  const [showModalNewPw, setShowModalNewPw] = useState(false);
+  const [showModalConfirmPw, setShowModalConfirmPw] = useState(false);
   const [pwChangeLoading, setPwChangeLoading] = useState(false);
   const navigate = useNavigate();
   const emailInputRef = useRef(null);
@@ -236,38 +239,71 @@ export default function Login() {
             <form onSubmit={handleForcedPasswordChange} className="mt-4 space-y-3">
               <div>
                 <label className="block text-[11px] font-medium text-[#64748b] mb-1">Current password</label>
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  value={modalCurrentPassword}
-                  onChange={(e) => setModalCurrentPassword(e.target.value)}
-                  className={inputClass}
-                  required
-                />
+                <div className="relative">
+                  <input
+                    type={showModalCurrentPw ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={modalCurrentPassword}
+                    onChange={(e) => setModalCurrentPassword(e.target.value)}
+                    className={`${inputClass} pr-11`}
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowModalCurrentPw((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#1a1f2e]"
+                    aria-label={showModalCurrentPw ? 'Hide password' : 'Show password'}
+                    aria-pressed={showModalCurrentPw}
+                  >
+                    {showModalCurrentPw ? <EyeOff size={18} strokeWidth={1.75} /> : <Eye size={18} strokeWidth={1.75} />}
+                  </button>
+                </div>
               </div>
               <div>
                 <label className="block text-[11px] font-medium text-[#64748b] mb-1">New password</label>
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className={inputClass}
-                  minLength={8}
-                  required
-                />
+                <div className="relative">
+                  <input
+                    type={showModalNewPw ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className={`${inputClass} pr-11`}
+                    minLength={8}
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowModalNewPw((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#1a1f2e]"
+                    aria-label={showModalNewPw ? 'Hide password' : 'Show password'}
+                    aria-pressed={showModalNewPw}
+                  >
+                    {showModalNewPw ? <EyeOff size={18} strokeWidth={1.75} /> : <Eye size={18} strokeWidth={1.75} />}
+                  </button>
+                </div>
               </div>
               <div>
                 <label className="block text-[11px] font-medium text-[#64748b] mb-1">Confirm new password</label>
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  value={confirmNewPassword}
-                  onChange={(e) => setConfirmNewPassword(e.target.value)}
-                  className={inputClass}
-                  minLength={8}
-                  required
-                />
+                <div className="relative">
+                  <input
+                    type={showModalConfirmPw ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
+                    className={`${inputClass} pr-11`}
+                    minLength={8}
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowModalConfirmPw((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#1a1f2e]"
+                    aria-label={showModalConfirmPw ? 'Hide password' : 'Show password'}
+                    aria-pressed={showModalConfirmPw}
+                  >
+                    {showModalConfirmPw ? <EyeOff size={18} strokeWidth={1.75} /> : <Eye size={18} strokeWidth={1.75} />}
+                  </button>
+                </div>
               </div>
               <button type="submit" className={btnPrimaryClass} disabled={pwChangeLoading}>
                 Continue

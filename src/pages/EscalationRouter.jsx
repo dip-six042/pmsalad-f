@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { useWorkspaceData, apiPost } from '../data/useWorkspaceData';
 import { usePageState } from '../data/usePageState';
 import { useApp } from '../context/AppContext';
-import { PageHeader, AILabel, NodeChip } from '../components/SharedComponents';
+import { PageHeader, AILabel, TaskChip } from '../components/SharedComponents';
 import LoadingPhases from '../components/LoadingPhases';
 import { Copy, Mail, Check } from 'lucide-react';
 import AssistantFab from '../components/AssistantFab';
@@ -293,7 +293,7 @@ export default function EscalationRouter() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {result.downstream_impact.map((n) => (
-                    <NodeChip key={n.id} id={n.id} title={n.title} status={n.status} />
+                    <TaskChip key={n.id} id={n.id} title={n.title} status={n.status} />
                   ))}
                 </div>
               </div>

@@ -56,7 +56,6 @@ const NAV = [
     items: [
       { label: 'Insights', path: '/intelligence/insights', icon: TrendingUp, requiredWorkspaceRoles: ORG_FULL_ACCESS_ROLES },
       { label: 'OKR Impact', path: '/intelligence/okr', icon: Target, requiredWorkspaceRoles: LEADERSHIP_WORKSPACE_ROLES },
-      { label: 'Quarterly Plan', path: '/intelligence/quarterly', icon: Target, requiredWorkspaceRoles: MEETINGS_AI_MANAGERS_ROLES },
     ],
   },
   {

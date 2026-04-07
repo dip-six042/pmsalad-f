@@ -114,7 +114,7 @@ export default function Signup() {
         }
       }
 
-      navigate('/', { replace: true });
+      navigate('/onboarding', { replace: true });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Signup failed';
       setError(msg);

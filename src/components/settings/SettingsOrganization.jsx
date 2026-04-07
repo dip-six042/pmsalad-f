@@ -12,6 +12,8 @@ import {
   Copy,
   Check,
   X,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import {
   fetchOrgOverview,
@@ -20,6 +22,7 @@ import {
   postOrgMember,
   postOrgMembersBatch,
   deleteOrgMember,
+  postOrgMemberPasswordRecovery,
 } from '../../lib/orgAdminApi';
 import { useWorkspaceData } from '../../data/useWorkspaceData';
 import { getEffectiveTenantSlug, getAccessToken } from '../../lib/apiClient';
@@ -174,6 +177,14 @@ export default function SettingsOrganization() {
   const [departmentFilter, setDepartmentFilter] = useState('all');
   const [expandedMemberIds, setExpandedMemberIds] = useState({});
   const [familyListExpanded, setFamilyListExpanded] = useState(true);
+  const [bannerPwMasked, setBannerPwMasked] = useState(false);
+  const [batchPwMasked, setBatchPwMasked] = useState({});
+
+  React.useEffect(() => {
+    if (!passwordBanner) return;
+    setBannerPwMasked(false);
+    setBatchPwMasked({});
+  }, [passwordBanner]);
 
   const fallbackOverview = useMemo(() => {
     const team = bootstrapData?.team_members || [];
@@ -324,22 +335,40 @@ export default function SettingsOrganization() {
             </button>
           </div>
           <p className="text-[11px] text-dos-muted mb-3 leading-relaxed">
-            Give this to the new member securely. They must change it on first login. It is not stored in plain text and cannot be shown again.
+            {passwordBanner.kind === 'recovery'
+              ? 'Share this temporary password securely with the member. Their previous password no longer works. They must set a new password on next sign-in. It is not stored in plain text and cannot be shown again.'
+              : 'Give this to the new member securely. They must change it on first login. It is not stored in plain text and cannot be shown again.'}
           </p>
-          {passwordBanner.kind === 'single' ? (
+          {passwordBanner.kind === 'single' || passwordBanner.kind === 'recovery' ? (
             <div className="space-y-2">
               <div className="text-xs font-medium text-dos-text break-all">{passwordBanner.email}</div>
               <div className="flex flex-col sm:flex-row items-stretch gap-2">
-                <code className="flex-1 min-w-0 rounded-lg border border-dos-border bg-dos-surface px-3 py-2.5 text-sm font-mono text-dos-text break-all">
-                  {passwordBanner.password}
-                </code>
+                <div className="relative flex-1 min-w-0">
+                  <code className="block w-full rounded-lg border border-dos-border bg-dos-surface px-3 py-2.5 pr-10 text-sm font-mono text-dos-text break-all">
+                    {bannerPwMasked
+                      ? '\u2022'.repeat(Math.max(String(passwordBanner.password || '').length, 8))
+                      : passwordBanner.password}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => setBannerPwMasked((v) => !v)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-dos-muted hover:bg-dos-surface2 hover:text-dos-text"
+                    aria-label={bannerPwMasked ? 'Show password' : 'Hide password'}
+                    aria-pressed={!bannerPwMasked}
+                  >
+                    {bannerPwMasked ? <Eye size={16} strokeWidth={2} aria-hidden /> : <EyeOff size={16} strokeWidth={2} aria-hidden />}
+                  </button>
+                </div>
                 <button
                   type="button"
-                  onClick={() => copyText(passwordBanner.password, 'single')}
+                  onClick={() => copyText(
+                    passwordBanner.password,
+                    passwordBanner.kind === 'recovery' ? 'recovery' : 'single',
+                  )}
                   className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-dos-accent text-white text-xs font-semibold hover:bg-dos-accent/90"
                 >
-                  {copyAckKey === 'single' ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
-                  {copyAckKey === 'single' ? 'Copied' : 'Copy password'}
+                  {copyAckKey === (passwordBanner.kind === 'recovery' ? 'recovery' : 'single') ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
+                  {copyAckKey === (passwordBanner.kind === 'recovery' ? 'recovery' : 'single') ? 'Copied' : 'Copy password'}
                 </button>
               </div>
             </div>
@@ -347,6 +376,8 @@ export default function SettingsOrganization() {
             <div className="space-y-3 max-h-64 overflow-y-auto pr-1">
               {passwordBanner.rows.map((row, i) => {
                 const ack = `b-${i}`;
+                const rowMasked = batchPwMasked[i] === true;
+                const pw = row.temporaryPassword || '';
                 return (
                   <div
                     key={`${row.email}-${i}`}
@@ -356,9 +387,20 @@ export default function SettingsOrganization() {
                       {row.email}
                     </div>
                     <div className="flex flex-col sm:flex-row items-stretch gap-2">
-                      <code className="flex-1 min-w-0 rounded-lg border border-dos-border bg-dos-surface px-2.5 py-2 text-xs font-mono text-dos-text break-all">
-                        {row.temporaryPassword}
-                      </code>
+                      <div className="relative flex-1 min-w-0">
+                        <code className="block w-full rounded-lg border border-dos-border bg-dos-surface px-2.5 py-2 pr-9 text-xs font-mono text-dos-text break-all">
+                          {rowMasked ? '\u2022'.repeat(Math.max(String(pw).length, 8)) : pw}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => setBatchPwMasked((prev) => ({ ...prev, [i]: !rowMasked }))}
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-dos-muted hover:bg-dos-surface2 hover:text-dos-text"
+                          aria-label={rowMasked ? 'Show password' : 'Hide password'}
+                          aria-pressed={!rowMasked}
+                        >
+                          {rowMasked ? <Eye size={14} strokeWidth={2} aria-hidden /> : <EyeOff size={14} strokeWidth={2} aria-hidden />}
+                        </button>
+                      </div>
                       <button
                         type="button"
                         onClick={() => copyText(row.temporaryPassword, ack)}
@@ -637,6 +679,12 @@ export default function SettingsOrganization() {
               readOnly={!orgAdminAvailable}
               expandedMemberIds={expandedMemberIds}
               setExpandedMemberIds={setExpandedMemberIds}
+              onPasswordRecovered={(email, temporaryPassword) => {
+                setPasswordBanner({ kind: 'recovery', email, password: temporaryPassword });
+                setCopyAckKey(null);
+                invalidateAll();
+                refetch();
+              }}
             />
           </>
         )}
@@ -646,7 +694,14 @@ export default function SettingsOrganization() {
 }
 
 function MemberRows({
-  members, allMembers, departments, onSaved, expandedMemberIds, setExpandedMemberIds, readOnly,
+  members,
+  allMembers,
+  departments,
+  onSaved,
+  expandedMemberIds,
+  setExpandedMemberIds,
+  readOnly,
+  onPasswordRecovered,
 }) {
   const queryClient = useQueryClient();
   const afterSave = () => {
@@ -664,6 +719,7 @@ function MemberRows({
           departments={departments}
           onSaved={afterSave}
           readOnly={readOnly}
+          onPasswordRecovered={onPasswordRecovered}
           expanded={!!expandedMemberIds[m.id]}
           setExpanded={(next) => setExpandedMemberIds((prev) => ({ ...prev, [m.id]: next }))}
         />
@@ -675,7 +731,9 @@ function MemberRows({
   );
 }
 
-function MemberRow({ member, allMembers, departments, onSaved, expanded, setExpanded, readOnly }) {
+function MemberRow({
+  member, allMembers, departments, onSaved, onPasswordRecovered, expanded, setExpanded, readOnly,
+}) {
   const queryClient = useQueryClient();
   const [department, setDepartment] = useState(member.department || '');
   const [rbac_tier, setRbacTier] = useState(() => normalizeRbacTierFromCsv(member.rbac_tier));
@@ -686,6 +744,8 @@ function MemberRow({ member, allMembers, departments, onSaved, expanded, setExpa
   const [err, setErr] = useState('');
   const [removeOpen, setRemoveOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const [recovering, setRecovering] = useState(false);
 
   const managerOptions = useMemo(() => {
     const list = Array.isArray(allMembers) ? allMembers : [];
@@ -733,6 +793,26 @@ function MemberRow({ member, allMembers, departments, onSaved, expanded, setExpa
     }
   }
 
+  async function confirmPasswordRecovery() {
+    setRecovering(true);
+    setErr('');
+    try {
+      const json = await postOrgMemberPasswordRecovery(member.id);
+      const d = json?.data ?? {};
+      const tp = typeof d.temporaryPassword === 'string' ? d.temporaryPassword : '';
+      const em = typeof d.email === 'string' ? d.email : member.email;
+      if (tp && onPasswordRecovered) {
+        onPasswordRecovered(em, tp);
+      }
+      setRecoveryOpen(false);
+      queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Password recovery failed');
+    } finally {
+      setRecovering(false);
+    }
+  }
+
   async function confirmRemove() {
     setRemoving(true);
     setErr('');
@@ -757,6 +837,16 @@ function MemberRow({ member, allMembers, departments, onSaved, expanded, setExpa
   return (
     <div className="rounded-xl border border-dos-border p-4 bg-dos-surface2/30 space-y-3">
       <DestructiveConfirmDialog
+        open={recoveryOpen}
+        title="Reset password?"
+        description="Their current password will stop working immediately. A new temporary password will be shown once — copy it and share it securely. They must set a new password on next sign-in."
+        highlight={member.email}
+        confirmLabel="Reset password"
+        loading={recovering}
+        onConfirm={confirmPasswordRecovery}
+        onCancel={() => !recovering && setRecoveryOpen(false)}
+      />
+      <DestructiveConfirmDialog
         open={removeOpen}
         title="Remove member?"
         description="They will lose access to this workspace. This cannot be undone."
@@ -768,13 +858,24 @@ function MemberRow({ member, allMembers, departments, onSaved, expanded, setExpa
       />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="font-mono text-[10px] text-dos-muted">{member.email}</div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap justify-end">
           {status}
+          {!readOnly && member.userId && (
+            <button
+              type="button"
+              onClick={() => setRecoveryOpen(true)}
+              className="text-[10px] font-medium text-dos-accent hover:underline inline-flex items-center gap-1"
+            >
+              <KeyRound size={12} aria-hidden />
+              Password recovery
+            </button>
+          )}
           <button type="button" className="text-[10px] text-dos-accent hover:underline" onClick={() => setExpanded(!expanded)}>
             {expanded ? 'Collapse' : 'Expand'}
           </button>
         </div>
       </div>
+      {err && <p className="text-[10px] text-red-600">{err}</p>}
       {expanded && (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
@@ -830,7 +931,6 @@ function MemberRow({ member, allMembers, departments, onSaved, expanded, setExpa
               </p>
             </div>
           </div>
-          {err && <p className="text-[10px] text-red-600">{err}</p>}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"

@@ -181,7 +181,7 @@ export default function WikiDraft() {
   const { currentUserId } = useApp();
   const [viewScope, setViewScope] = useWorkspaceViewScope();
   const { canBroadenScope, broadScopeTarget } = useLeadershipCapabilities();
-  const [selectedNode, setSelectedNode] = usePageState('wiki_node', '');
+  const [selectedTaskId, setSelectedTaskId] = usePageState('wiki_task', '', 'wiki_node');
   const [selectedMeeting, setSelectedMeeting] = usePageState('wiki_meeting', '');
   const [loading, setLoading] = useState(false);
   const [updating, setUpdating] = useState(false);
@@ -192,36 +192,36 @@ export default function WikiDraft() {
   const [regeneratingSection, setRegeneratingSection] = useState(null);
   const [error, setError] = useState(null);
 
-  const nodes = data?.tasks || [];
+  const tasks = data?.tasks || [];
   const meetings = data?.meetings || [];
   const members = data?.team_members || [];
 
-  const wikiNodes = useMemo(() => {
-    if (!canBroadenScope || viewScope === 'organization') return nodes;
+  const wikiTasks = useMemo(() => {
+    if (!canBroadenScope || viewScope === 'organization') return tasks;
     if (viewScope === 'department') {
       const me = members.find((m) => m.id === currentUserId);
       const d = me?.department;
-      if (!d) return nodes.filter((n) => n.owner_id === currentUserId);
-      return nodes.filter((n) => {
+      if (!d) return tasks.filter((n) => n.owner_id === currentUserId);
+      return tasks.filter((n) => {
         const owner = members.find((m) => m.id === n.owner_id);
         return deptMatches(d, owner?.department);
       });
     }
-    return nodes.filter((n) => n.owner_id === currentUserId);
-  }, [nodes, canBroadenScope, viewScope, currentUserId, members]);
+    return tasks.filter((n) => n.owner_id === currentUserId);
+  }, [tasks, canBroadenScope, viewScope, currentUserId, members]);
 
   useEffect(() => {
-    if (!selectedNode || !canBroadenScope || viewScope === 'organization') return;
-    if (!wikiNodes.some((n) => n.id === selectedNode)) {
-      setSelectedNode('');
+    if (!selectedTaskId || !canBroadenScope || viewScope === 'organization') return;
+    if (!wikiTasks.some((n) => n.id === selectedTaskId)) {
+      setSelectedTaskId('');
       setResult(null);
       setWiki(null);
       setVersionHistory([]);
     }
-  }, [selectedNode, wikiNodes, canBroadenScope, viewScope, setSelectedNode]);
+  }, [selectedTaskId, wikiTasks, canBroadenScope, viewScope, setSelectedTaskId]);
 
   async function draftWiki() {
-    if (!selectedNode) return;
+    if (!selectedTaskId) return;
     setLoading(true);
     setError(null);
     setResult(null);
@@ -229,7 +229,7 @@ export default function WikiDraft() {
     setVersionHistory([]);
     try {
       const res = await apiPost('/wiki/draft', {
-        node_id: selectedNode,
+        node_id: selectedTaskId,
         meeting_id: selectedMeeting || undefined,
       });
       setResult(res);
@@ -252,7 +252,7 @@ export default function WikiDraft() {
     setError(null);
     try {
       const res = await apiPost('/wiki/update', {
-        node_id: selectedNode,
+        node_id: selectedTaskId,
         meeting_id: selectedMeeting,
       });
       setWiki(res.wiki);
@@ -270,7 +270,7 @@ export default function WikiDraft() {
     setRegeneratingSection(sectionKey);
     try {
       const res = await apiPost('/wiki/draft', {
-        node_id: selectedNode,
+        node_id: selectedTaskId,
         meeting_id: selectedMeeting || undefined,
       });
       if (res.wiki?.[sectionKey] !== undefined) {
@@ -294,7 +294,7 @@ export default function WikiDraft() {
     }
   }
 
-  const selectedNodeData = wikiNodes.find((n) => n.id === selectedNode) || nodes.find((n) => n.id === selectedNode);
+  const selectedTaskData = wikiTasks.find((n) => n.id === selectedTaskId) || tasks.find((n) => n.id === selectedTaskId);
 
   return (
     <div className="min-h-screen bg-dos-bg text-dos-text w-full max-w-none min-w-0">
@@ -326,22 +326,22 @@ export default function WikiDraft() {
         <div className="flex-1 min-w-0">
           {/* Controls */}
           <div className="card mb-6">
-            <div className="text-xs text-dos-muted uppercase tracking-wider mb-3">Select Node + Meeting Context</div>
+            <div className="text-xs text-dos-muted uppercase tracking-wider mb-3">Select task + meeting context</div>
             <div className="grid grid-cols-2 gap-3 mb-4">
               <div>
                 <label className="text-xs text-dos-muted block mb-1.5">Task</label>
                 <select
                   className="input-field w-full"
-                  value={selectedNode}
+                  value={selectedTaskId}
                   onChange={(e) => {
-                    setSelectedNode(e.target.value);
+                    setSelectedTaskId(e.target.value);
                     setResult(null);
                     setWiki(null);
                     setVersionHistory([]);
                   }}
                 >
                   <option value="">Select a task…</option>
-                  {wikiNodes.map((n) => (
+                  {wikiTasks.map((n) => (
                     <option key={n.id} value={n.id}>
                       [{n.status}] {n.title}
                     </option>
@@ -369,7 +369,7 @@ export default function WikiDraft() {
               <button
                 className="btn-primary"
                 onClick={draftWiki}
-                disabled={loading || !selectedNode}
+                disabled={loading || !selectedTaskId}
               >
                 {loading ? 'Drafting…' : result ? 'Redraft Wiki' : 'Draft Wiki'}
               </button>
@@ -392,7 +392,7 @@ export default function WikiDraft() {
           </div>
 
           <LoadingPhases
-            phases={['Loading node context', 'Generating purpose & criteria', 'Writing wiki sections', 'Structuring decisions & history']}
+            phases={['Loading task context', 'Generating purpose & criteria', 'Writing wiki sections', 'Structuring decisions & history']}
             active={loading || updating}
           />
 
@@ -405,17 +405,17 @@ export default function WikiDraft() {
           {/* Wiki sections */}
           {wiki && (
             <div className="space-y-4">
-              {selectedNodeData && (
+              {selectedTaskData && (
                 <div className="flex items-center gap-3 pb-1">
-                  <h2 className="text-base font-semibold">{selectedNodeData.title}</h2>
+                  <h2 className="text-base font-semibold">{selectedTaskData.title}</h2>
                   <span className={`badge ${
-                    selectedNodeData.status === 'blocked' ? 'badge-risk' :
-                    selectedNodeData.status === 'resolved' ? 'badge-decision' :
-                    selectedNodeData.status === 'in_progress' ? 'badge-task' : 'badge-dependency'
+                    selectedTaskData.status === 'blocked' ? 'badge-risk' :
+                    selectedTaskData.status === 'resolved' ? 'badge-decision' :
+                    selectedTaskData.status === 'in_progress' ? 'badge-task' : 'badge-dependency'
                   }`}>
-                    {selectedNodeData.status}
+                    {selectedTaskData.status}
                   </span>
-                  <span className="text-xs text-dos-muted">{selectedNodeData.phase}</span>
+                  <span className="text-xs text-dos-muted">{selectedTaskData.phase}</span>
                   {activeVersion && (
                     <span className="text-xs text-dos-muted ml-auto">v{activeVersion}</span>
                   )}
@@ -440,7 +440,7 @@ export default function WikiDraft() {
           {!wiki && !loading && !error && (
             <div className="card text-center py-16">
               <div className="text-2xl mb-3">⊞</div>
-              <div className="text-sm text-dos-muted">Select a node and click "Draft Wiki" to generate a structured wiki page.</div>
+              <div className="text-sm text-dos-muted">Select a task and click &quot;Draft Wiki&quot; to generate a structured wiki page.</div>
             </div>
           )}
         </div>

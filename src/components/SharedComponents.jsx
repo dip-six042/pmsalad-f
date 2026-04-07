@@ -1,6 +1,6 @@
 import React from 'react';
 
-export function NodeChip({ id, title, status, onClick }) {
+export function TaskChip({ id, title, status, onClick }) {
   const statusColors = {
     resolved: 'bg-dos-success/15 text-dos-success border-dos-success/30',
     in_progress: 'bg-dos-blue/15 text-dos-blue border-dos-blue/30',

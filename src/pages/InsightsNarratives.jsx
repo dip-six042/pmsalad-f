@@ -206,7 +206,7 @@ function SimulationView({ data }) {
       <div className="grid grid-cols-3 gap-2">
         <div className="bg-dos-surface2 rounded-xl p-3 text-center">
           <div className="text-2xl font-bold font-mono text-red-400">{affected_nodes.length}</div>
-          <div className="text-xs text-dos-muted mt-0.5">Affected {Ts}</div>
+          <div className="text-xs text-dos-muted mt-0.5">Affected tasks</div>
         </div>
         <div className="bg-dos-surface2 rounded-xl p-3 text-center">
           <div className="text-2xl font-bold font-mono text-amber-400">{phases_impacted.length}</div>
@@ -832,7 +832,7 @@ function ResultModeRenderer({ result, onDrill }) {
         <SimulationView data={simData} />
         {affectedRows.length > 0 && (
           <div>
-            <div className="text-xs font-medium text-dos-muted mb-2">Affected {Ts} ({affectedRows.length})</div>
+            <div className="text-xs font-medium text-dos-muted mb-2">Affected tasks ({affectedRows.length})</div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
@@ -1385,7 +1385,7 @@ export default function InsightsNarratives() {
                 <BarChart2 className="w-12 h-12 text-dos-muted mx-auto mb-4" />
                 <div className="text-dos-muted">No results yet. Ask a question above.</div>
                 <div className="mt-4 flex flex-wrap justify-center gap-2">
-                  {[`Show blocked ${Ts} by team`, 'Which approvals are aging?', 'Show centrality scores'].map(p => (
+                  {['Show blocked tasks by team', 'Which approvals are aging?', 'Show centrality scores'].map(p => (
                     <button key={p} onClick={() => runQuery(p)}
                       className="text-xs bg-dos-accent/15 hover:bg-dos-accent/25 text-dos-accent border border-dos-accent/25 rounded-lg px-3 py-1.5 transition-colors">
                       {p}
@@ -1467,7 +1467,7 @@ export default function InsightsNarratives() {
         {/* ═══════════════════════════════════════════════════════ INSIGHT PACKS */}
         {activeTab === 'packs' && (
           <div className="w-full max-w-none min-w-0">
-            <div className="text-sm text-dos-muted mb-5">Prebuilt analytics packs for common Pmsalad questions</div>
+            <div className="text-sm text-dos-muted mb-5">Prebuilt analytics packs for common Pmsalad task questions</div>
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
               {PREBUILT_PACKS.map(pack => {
                 const Icon = pack.icon;

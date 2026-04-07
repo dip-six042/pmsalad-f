@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Plus, FileText, ChevronRight, ArrowUpRight, Hand, Search, Trash2 } from 'lucide-react';
 import { useWorkspaceData, apiPost } from '../data/useWorkspaceData';
 import { usePageState } from '../data/usePageState';
-import { NodeChip, AILabel } from '../components/SharedComponents';
+import { TaskChip, AILabel } from '../components/SharedComponents';
 import { useLocation } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { useWorkspaceViewScope, useLeadershipCapabilities } from '../hooks/useWorkspaceScope';
@@ -109,7 +109,7 @@ function StructuredAssistantBody({ content, renderAnswer }) {
       {referenced_nodes?.length > 0 ? (
         <div className="flex flex-wrap gap-1.5 border-t border-dos-border pt-3">
           {referenced_nodes.map((n) => (
-            <NodeChip key={n.id} id={n.id} title={n.title} status="in_progress" />
+            <TaskChip key={n.id} id={n.id} title={n.title} status="in_progress" />
           ))}
         </div>
       ) : null}
@@ -182,7 +182,7 @@ export default function OrgAIChat() {
                 {
                   title: "Integrate Stride's webhook for fraud report ingestion",
                   owner: 'Janet Adu',
-                  impact: "Blocked by 'Integration with Korapay Payment Gateway' (node_012).",
+                  impact: "Blocked by 'Integration with Korapay Payment Gateway' (task_012).",
                   status: '',
                 },
                 {
@@ -193,7 +193,7 @@ export default function OrgAIChat() {
                 },
               ],
               impact_summary:
-                'These blockers are affecting several team members and tasks, including Janet Adu (node_021) and Tunde Adeyemi (node_022).',
+                'These blockers are affecting several team members and tasks, including Janet Adu (task_021) and Tunde Adeyemi (task_022).',
               action_tags: [
                 "Integrate Stride's webhook for fraud report ingestion",
                 'Model retraining pipeline (automated monthly)',
@@ -607,7 +607,7 @@ export default function OrgAIChat() {
                             {msg.content?.referenced_nodes?.length > 0 && (
                               <div className="flex flex-wrap gap-1.5 border-t border-dos-border/50 pt-2">
                                 {msg.content.referenced_nodes.map((n) => (
-                                  <NodeChip key={n.id} id={n.id} title={n.title} status="in_progress" />
+                                  <TaskChip key={n.id} id={n.id} title={n.title} status="in_progress" />
                                 ))}
                               </div>
                             )}

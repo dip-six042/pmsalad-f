@@ -106,7 +106,7 @@ export function BlockedSuggestionModal({ card, members, onConfirm, onSkip, onCan
                 className="rounded border-dos-border accent-dos-accent"
               />
               <div>
-                <div className="text-xs font-medium text-dos-text">Create a dependency node in the graph</div>
+                <div className="text-xs font-medium text-dos-text">Create a dependency task in the graph</div>
                 <div className="text-[10px] text-dos-muted">Inserts a prerequisite dependency assigned to whoever is blocking this {T}</div>
               </div>
             </label>

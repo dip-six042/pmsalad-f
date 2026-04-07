@@ -136,10 +136,10 @@ function EmptySlate({ message }) {
 }
 
 // ── My Tasks ───────────────────────────────────────────────────────────────
-function MyQueue({ nodes, members, okrPlans, openDrawer, currentUserId }) {
-  const myNodes = nodes.filter((n) => n.owner_id === currentUserId && n.status !== 'resolved');
+function MyQueue({ tasks, members, okrPlans, openDrawer, currentUserId }) {
+  const myTasks = tasks.filter((n) => n.owner_id === currentUserId && n.status !== 'resolved');
 
-  // Find which KR a node is linked to
+  // Find which KR a task is linked to
   function findKR(nodeId) {
     for (const plan of okrPlans) {
       for (const obj of (plan.objectives || [])) {
@@ -153,7 +153,7 @@ function MyQueue({ nodes, members, okrPlans, openDrawer, currentUserId }) {
 
   const prioritised = useMemo(() => {
     const now = new Date();
-    return [...myNodes].sort((a, b) => {
+    return [...myTasks].sort((a, b) => {
       const pa = a.status === 'blocked' ? 0 : daysPastDue(a) > 0 ? 1 : 2;
       const pb = b.status === 'blocked' ? 0 : daysPastDue(b) > 0 ? 1 : 2;
       if (pa !== pb) return pa - pb;
@@ -161,7 +161,7 @@ function MyQueue({ nodes, members, okrPlans, openDrawer, currentUserId }) {
       const db = b.due_date ? new Date(b.due_date) : Infinity;
       return da - db;
     });
-  }, [myNodes]);
+  }, [myTasks]);
 
   if (!prioritised.length) return <EmptySlate message="Nothing in your queue. You're all caught up." />;
 
@@ -205,7 +205,7 @@ function MyQueue({ nodes, members, okrPlans, openDrawer, currentUserId }) {
 }
 
 // ── OKR Progress Mini-widget ───────────────────────────────────────────────
-function OKRProgressWidget({ okrPlans, nodes, projects, currentUserId }) {
+function OKRProgressWidget({ okrPlans, tasks, projects, currentUserId }) {
   // Only plans where this user actually has KRs assigned
   const myPlans = okrPlans.filter((p) =>
     (p.objectives || []).some((o) =>
@@ -232,11 +232,11 @@ function OKRProgressWidget({ okrPlans, nodes, projects, currentUserId }) {
   if (!myKRs.length) return null;
 
   const withProgress = myKRs.slice(0, 4).map(({ kr, obj }) => {
-    const linkedNodes = (kr.linked_node_ids || []).map((id) => nodes.find((n) => n.id === id)).filter(Boolean);
+    const linkedTasks = (kr.linked_node_ids || []).map((id) => tasks.find((n) => n.id === id)).filter(Boolean);
     let pct = 0;
-    if (linkedNodes.length > 0) {
-      const resolved = linkedNodes.filter((n) => n.status === 'resolved' || n.workflow_status === 'done').length;
-      pct = Math.round((resolved / linkedNodes.length) * 100);
+    if (linkedTasks.length > 0) {
+      const resolved = linkedTasks.filter((n) => n.status === 'resolved' || n.workflow_status === 'done').length;
+      pct = Math.round((resolved / linkedTasks.length) * 100);
     } else if (kr.monthly_snapshots?.length) {
       const latest = kr.monthly_snapshots[kr.monthly_snapshots.length - 1];
       pct = kr.target_value > 0 ? Math.round((latest.value / kr.target_value) * 100) : 0;
@@ -297,7 +297,7 @@ function OKRProgressWidget({ okrPlans, nodes, projects, currentUserId }) {
 }
 
 // ── Team Pulse (team leads + PM only) ─────────────────────────────────────
-function TeamPulse({ nodes, members, projects, currentUserId, openDrawer, workspaceRole }) {
+function TeamPulse({ tasks, members, projects, currentUserId, openDrawer, workspaceRole }) {
   const isPM = workspaceRole === WORKSPACE_ROLE.PROJECT_MANAGER;
   const directReports = members.filter((m) => m.manager_id === currentUserId);
 
@@ -350,11 +350,11 @@ function TeamPulse({ nodes, members, projects, currentUserId, openDrawer, worksp
       </div>
       <div className="space-y-2">
         {teamToShow.map((member) => {
-          const memberNodes = nodes.filter((n) => n.owner_id === member.id && n.status !== 'resolved');
-          const blocked = memberNodes.filter((n) => n.status === 'blocked').length;
-          const overdue = memberNodes.filter((n) => daysPastDue(n) > 0).length;
-          const inProgress = memberNodes.filter((n) => n.status === 'in_progress').length;
-          const done = nodes.filter((n) => n.owner_id === member.id && n.status === 'resolved').length;
+          const memberTasks = tasks.filter((n) => n.owner_id === member.id && n.status !== 'resolved');
+          const blocked = memberTasks.filter((n) => n.status === 'blocked').length;
+          const overdue = memberTasks.filter((n) => daysPastDue(n) > 0).length;
+          const inProgress = memberTasks.filter((n) => n.status === 'in_progress').length;
+          const done = tasks.filter((n) => n.owner_id === member.id && n.status === 'resolved').length;
 
           return (
             <div key={member.id} className="flex items-center gap-3 py-2 border-b border-dos-border last:border-0">
@@ -390,7 +390,7 @@ function TeamPulse({ nodes, members, projects, currentUserId, openDrawer, worksp
 }
 
 // ── Project Portfolio (dept heads + CEO) ──────────────────────────────────
-function ProjectPortfolio({ projects, nodes, members }) {
+function ProjectPortfolio({ projects, tasks, members }) {
   if (!projects.length) return null;
 
   return (
@@ -406,10 +406,10 @@ function ProjectPortfolio({ projects, nodes, members }) {
       </div>
       <div className="space-y-3">
         {projects.slice(0, 5).map((project) => {
-          const projectNodes = nodes.filter((n) => (project.node_ids || []).includes(n.id));
-          const total = projectNodes.length;
-          const resolved = projectNodes.filter((n) => n.status === 'resolved').length;
-          const blocked = projectNodes.filter((n) => n.status === 'blocked').length;
+          const projectTasks = tasks.filter((n) => (project.node_ids || []).includes(n.id));
+          const total = projectTasks.length;
+          const resolved = projectTasks.filter((n) => n.status === 'resolved').length;
+          const blocked = projectTasks.filter((n) => n.status === 'blocked').length;
           const pct = total > 0 ? Math.round((resolved / total) * 100) : 0;
           const owner = members.find((m) => m.id === project.owner_id);
 
@@ -443,14 +443,14 @@ function ProjectPortfolio({ projects, nodes, members }) {
 }
 
 // ── Others Waiting on Me ───────────────────────────────────────────────────
-function WaitingOnMe({ nodes, members, currentUserId, openDrawer, depSourceNodes }) {
-  const resolveDeps = depSourceNodes || nodes;
-  const dependOnMe = useMemo(() => nodes.filter((n) =>
+function WaitingOnMe({ tasks, members, currentUserId, openDrawer, depSourceTasks }) {
+  const resolveDeps = depSourceTasks || tasks;
+  const dependOnMe = useMemo(() => tasks.filter((n) =>
     (n.depends_on || []).some((depId) => {
       const dep = resolveDeps.find((x) => x.id === depId);
       return dep?.owner_id === currentUserId;
     })
-  ), [nodes, resolveDeps, currentUserId]);
+  ), [tasks, resolveDeps, currentUserId]);
 
   if (!dependOnMe.length) return <EmptySlate message="No upstream work waiting on you right now" />;
 
@@ -489,7 +489,7 @@ function buildStandupCopyText(result) {
   return parts.join('\n');
 }
 
-function StandupCard({ userId, nodes, members }) {
+function StandupCard({ userId, tasks, members }) {
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const copyableText = result ? buildStandupCopyText(result) : '';
@@ -501,7 +501,7 @@ function StandupCard({ userId, nodes, members }) {
     catch { /* ignore */ } finally { setLoading(false); }
   }
 
-  const userNodes = nodes.filter((n) => n.owner_id === userId);
+  const userTasks = tasks.filter((n) => n.owner_id === userId);
 
   return (
     <div className="rounded-xl border border-dos-border bg-dos-surface p-5 shadow-sm flex flex-col min-h-[420px]">
@@ -536,7 +536,7 @@ function StandupCard({ userId, nodes, members }) {
           </div>
         ) : (
           <p className="text-xs text-dos-muted italic leading-relaxed">
-            {userNodes.length} items in your queue. Generate your standup below.
+            {userTasks.length} items in your queue. Generate your standup below.
           </p>
         )}
       </div>
@@ -610,15 +610,15 @@ function ProjectSwitcher({ projects, selectedId, onChange }) {
 }
 
 // ── Per-project summary strip (shown when "All" is selected + 2+ projects) ──
-function ProjectSummaryStrip({ projects, nodes, okrPlans, currentUserId, onSelect }) {
+function ProjectSummaryStrip({ projects, tasks, okrPlans, currentUserId, onSelect }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-1">
       {projects.map((proj) => {
-        const projNodes   = nodes.filter((n) => n.project_id === proj.id);
-        const myProjNodes = projNodes.filter((n) => n.owner_id === currentUserId);
-        const total       = myProjNodes.length;
-        const done        = myProjNodes.filter((n) => n.status === 'resolved').length;
-        const blocked     = myProjNodes.filter((n) => n.status === 'blocked').length;
+        const projTasks   = tasks.filter((n) => n.project_id === proj.id);
+        const myProjTasks = projTasks.filter((n) => n.owner_id === currentUserId);
+        const total       = myProjTasks.length;
+        const done        = myProjTasks.filter((n) => n.status === 'resolved').length;
+        const blocked     = myProjTasks.filter((n) => n.status === 'blocked').length;
         const pct         = total ? Math.round((done / total) * 100) : 0;
 
         // OKR progress for this project
@@ -825,7 +825,7 @@ export default function Home() {
     return phraseForHour(h);
   }, [greetingNow, clockPrefs.timezone]);
 
-  const nodes      = data?.tasks || [];
+  const tasks      = data?.tasks || [];
   const members    = data?.team_members || [];
   const projects   = data?.projects || [];
   const okrPlans   = data?.okr_plans || [];
@@ -851,14 +851,14 @@ export default function Home() {
   const hasProjectSwitcher = myProjects.length >= 2;
   const [selectedHomeProjectId, setSelectedHomeProjectId] = useState(null);
 
-  // Scope nodes to the selected project (employee only); otherwise all nodes
-  const scopedNodes = useMemo(() =>
+  // Scope tasks to the selected project (employee only); otherwise all tasks
+  const scopedTasks = useMemo(() =>
     isEmployee && selectedHomeProjectId
-      ? nodes.filter((n) => n.project_id === selectedHomeProjectId)
-      : nodes,
-    [isEmployee, selectedHomeProjectId, nodes]
+      ? tasks.filter((n) => n.project_id === selectedHomeProjectId)
+      : tasks,
+    [isEmployee, selectedHomeProjectId, tasks]
   );
-  const myNodes = scopedNodes.filter((n) => n.owner_id === currentUserId);
+  const myTasks = scopedTasks.filter((n) => n.owner_id === currentUserId);
 
   const getProjectDept = (p) => members.find((m) => m.id === p.owner_id)?.department || null;
 
@@ -873,30 +873,30 @@ export default function Home() {
     return projects.filter((p) => projectInvolvesUser(p, currentUserId));
   }, [projects, canBroadenScope, viewScope, currentUserId, currentUser?.department, members]);
 
-  const nodesForScope = useMemo(() => {
-    if (isEmployee) return scopedNodes;
-    if (!canBroadenScope) return nodes;
-    if (viewScope === 'organization') return nodes;
+  const tasksForScope = useMemo(() => {
+    if (isEmployee) return scopedTasks;
+    if (!canBroadenScope) return tasks;
+    if (viewScope === 'organization') return tasks;
     if (viewScope === 'department') {
       const d = currentUser?.department;
-      if (!d) return nodes.filter((n) => nodeInPersonalHomeScope(n, currentUserId, projects));
-      return nodes.filter((n) => deptMatches(d, ownerDept(n, members)));
+      if (!d) return tasks.filter((n) => nodeInPersonalHomeScope(n, currentUserId, projects));
+      return tasks.filter((n) => deptMatches(d, ownerDept(n, members)));
     }
-    return nodes.filter((n) => nodeInPersonalHomeScope(n, currentUserId, projects));
-  }, [isEmployee, scopedNodes, nodes, canBroadenScope, viewScope, currentUser?.department, currentUserId, projects, members]);
+    return tasks.filter((n) => nodeInPersonalHomeScope(n, currentUserId, projects));
+  }, [isEmployee, scopedTasks, tasks, canBroadenScope, viewScope, currentUser?.department, currentUserId, projects, members]);
 
-  const statNodes = !isEmployee && canBroadenScope ? nodesForScope : nodes;
+  const statTasks = !isEmployee && canBroadenScope ? tasksForScope : tasks;
 
   // Top stat cards differ by role
-  const myBlocked    = myNodes.filter((n) => n.status === 'blocked').length;
-  const myInProgress = myNodes.filter((n) => n.status === 'in_progress').length;
-  const myResolved   = myNodes.filter((n) => n.status === 'resolved').length;
-  const myOverdue    = myNodes.filter((n) => daysPastDue(n) > 0).length;
+  const myBlocked    = myTasks.filter((n) => n.status === 'blocked').length;
+  const myInProgress = myTasks.filter((n) => n.status === 'in_progress').length;
+  const myResolved   = myTasks.filter((n) => n.status === 'resolved').length;
+  const myOverdue    = myTasks.filter((n) => daysPastDue(n) > 0).length;
 
-  const orgBlocked    = statNodes.filter((n) => n.status === 'blocked').length;
-  const orgInProgress = statNodes.filter((n) => n.status === 'in_progress').length;
-  const orgResolved   = statNodes.filter((n) => n.status === 'resolved').length;
-  const orgOverdue    = statNodes.filter((n) => daysPastDue(n) > 0).length;
+  const orgBlocked    = statTasks.filter((n) => n.status === 'blocked').length;
+  const orgInProgress = statTasks.filter((n) => n.status === 'in_progress').length;
+  const orgResolved   = statTasks.filter((n) => n.status === 'resolved').length;
+  const orgOverdue    = statTasks.filter((n) => daysPastDue(n) > 0).length;
 
   const topStats = isEmployee
     ? [
@@ -984,7 +984,7 @@ export default function Home() {
                       )
                     : projectsForPortfolio
                 }
-                nodes={nodesForScope}
+                tasks={tasksForScope}
                 members={members}
               />
             )}
@@ -995,7 +995,7 @@ export default function Home() {
                 <p className="text-[10px] uppercase tracking-wider text-dos-muted font-semibold mb-2 px-0.5">Your Projects</p>
                 <ProjectSummaryStrip
                   projects={myProjects}
-                  nodes={nodes}
+                  tasks={tasks}
                   okrPlans={okrPlans}
                   currentUserId={currentUserId}
                   onSelect={setSelectedHomeProjectId}
@@ -1005,15 +1005,15 @@ export default function Home() {
 
             {/* My Tasks — all roles */}
             <SectionCard title="My Tasks" action="See all" actionPath="/execution/tasks">
-              <MyQueue nodes={scopedNodes} members={members} okrPlans={okrPlans}
+              <MyQueue tasks={scopedTasks} members={members} okrPlans={okrPlans}
                 openDrawer={openDrawer} currentUserId={currentUserId} />
             </SectionCard>
 
             {/* Others Waiting on Me — all roles */}
             <SectionCard title="Others Depend on Me" action="See map" actionPath="/execution/map">
               <WaitingOnMe
-                nodes={isEmployee ? scopedNodes : (canBroadenScope ? nodesForScope : nodes)}
-                depSourceNodes={nodes}
+                tasks={isEmployee ? scopedTasks : (canBroadenScope ? tasksForScope : tasks)}
+                depSourceTasks={tasks}
                 members={members}
                 currentUserId={currentUserId}
                 openDrawer={openDrawer}
@@ -1023,7 +1023,7 @@ export default function Home() {
             {/* Team Pulse — team leads and PMs only */}
             {isTeamLead && (
               <TeamPulse
-                nodes={!isEmployee && canBroadenScope ? nodesForScope : nodes}
+                tasks={!isEmployee && canBroadenScope ? tasksForScope : tasks}
                 members={members}
                 projects={!isEmployee && canBroadenScope ? projectsForPortfolio : projects}
                 currentUserId={currentUserId}
@@ -1040,13 +1040,13 @@ export default function Home() {
             {/* OKR Progress — all roles (hidden if no plans exist) */}
             <OKRProgressWidget
               okrPlans={selectedHomeProjectId ? okrPlans.filter((p) => p.project_id === selectedHomeProjectId) : okrPlans}
-              nodes={isEmployee ? scopedNodes : (canBroadenScope ? nodesForScope : nodes)}
+              tasks={isEmployee ? scopedTasks : (canBroadenScope ? tasksForScope : tasks)}
               projects={projects}
               currentUserId={currentUserId}
             />
 
             {/* Standup */}
-            <StandupCard userId={currentUserId} nodes={nodes} members={members} />
+            <StandupCard userId={currentUserId} tasks={tasks} members={members} />
 
 
           </div>

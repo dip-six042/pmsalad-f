@@ -38,6 +38,13 @@ export async function deleteOrgMember(memberId) {
   });
 }
 
+export async function postOrgMemberPasswordRecovery(memberId) {
+  return fetchAuthJSON(`${API}/org/members/${encodeURIComponent(memberId)}/password-recovery`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
 export async function fetchOrgAuditEvents() {
   return fetchAuthJSON(`${API}/org/audit-events`);
 }

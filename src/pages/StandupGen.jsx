@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useWorkspaceData, apiPost } from '../data/useWorkspaceData';
 import { usePageState } from '../data/usePageState';
-import { PageHeader, AILabel, NodeChip } from '../components/SharedComponents';
+import { PageHeader, AILabel } from '../components/SharedComponents';
 import LoadingPhases from '../components/LoadingPhases';
 
 export default function StandupGen() {

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useWorkspaceData, apiPost } from '../data/useWorkspaceData';
 import { usePageState } from '../data/usePageState';
-import { PageHeader, AILabel, NodeChip, TypeBadge } from '../components/SharedComponents';
+import { PageHeader, AILabel, TaskChip, TypeBadge } from '../components/SharedComponents';
 import LoadingPhases from '../components/LoadingPhases';
 
 const EXAMPLE_QUERIES = [
@@ -162,7 +162,7 @@ export default function MeetingSearch() {
                   {result.impacted_node_ids.map((nid) => {
                     const node = nodes.find((n) => n.id === nid);
                     return (
-                      <NodeChip
+                      <TaskChip
                         key={nid}
                         id={nid}
                         title={node?.title || nid}

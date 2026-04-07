@@ -42,7 +42,7 @@ function getNodeVisual(type) {
   const bgMap = { internal: 'task', external: 'dependency', approval_gate: 'approval', root: 'task' };
   return {
     ...base,
-    bg:       cssVar(`--dos-node-${bgMap[type] || 'task'}-bg`),
+    bg:       cssVar(`--dos-exec-${bgMap[type] || 'task'}-bg`),
     headerBg: `color-mix(in srgb, ${base.accent} 8%, transparent)`,
   };
 }
@@ -134,7 +134,7 @@ function DependencyNode({ data, selected }) {
       <div
         onClick={() => data.onOpen?.(data.id)}
         style={{
-          background: cssVar('--dos-node-task-bg'),
+          background: cssVar('--dos-exec-task-bg'),
           border: `2px solid ${vis.accent}`,
           borderRadius: 12,
           boxSizing: 'border-box',
@@ -1590,7 +1590,7 @@ function ExecutionMapInner() {
     // For insert mode, capture the edge context BEFORE any async ops
     const insertContext = context?.mode === 'insert' ? { ...context } : null;
 
-    const tempId  = `node_temp_${Date.now()}`;
+    const tempId  = `task_temp_${Date.now()}`;
     const isDrag  = context?.mode === 'drag';
     const dragFrom = isDrag && context.fromId && context.fromId !== '__root__' ? context.fromId : null;
     const tempNode = { id: tempId, title, type, depends_on: dragFrom ? [dragFrom] : [], status: 'pending', owner: owner || null };
@@ -1727,7 +1727,7 @@ function ExecutionMapInner() {
         }, 3500); // 3.5s lets the background AI call finish before we read results
       }
     } catch (err) {
-      console.error('Failed to persist node:', err);
+      console.error('Failed to persist task:', err);
     }
   }
 
@@ -1857,7 +1857,7 @@ function ExecutionMapInner() {
                   clearCurrentPositions();
                   setResetKey((k) => k + 1);
                 }}
-                title="Reset node positions to default layout for this filter view"
+                title="Reset task positions to default layout for this filter view"
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-dos-surface2 border border-dos-border text-dos-muted hover:text-dos-text text-xs transition-all"
               >
                 <RotateCcw size={11} />
@@ -1876,8 +1876,8 @@ function ExecutionMapInner() {
             {mapReadOnly && mapMode === 'personal'
               ? 'Viewing your own map · Switch to Team to see team execution'
               : mapReadOnly && mapMode === 'team'
-              ? 'Click a node to view details · Use the team panel to switch views'
-              : 'Click node · Drag handle to connect · + on edge to insert'}
+              ? 'Click a task to view details · Use the team panel to switch views'
+              : 'Click task · Drag handle to connect · + on edge to insert'}
           </div>
         </div>
       </div>

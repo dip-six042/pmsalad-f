@@ -62,7 +62,7 @@ function TypeChip({ type }) {
 }
 
 // ── Owner edit row ────────────────────────────────────────────────────────────
-function OwnerRow({ owner, members, onSave, readOnly }) {
+function OwnerRow({ owner, members, onSave, readOnly, canClaim, currentUserId }) {
   const [editing, setEditing] = useState(false);
   const [selected, setSelected] = useState(owner?.id || '');
 
@@ -85,17 +85,32 @@ function OwnerRow({ owner, members, onSave, readOnly }) {
                   {owner.job_title && <span className="text-xs text-dos-muted">· {owner.job_title}</span>}
                 </>
               ) : (
-                <span className="text-sm text-dos-muted">Unassigned</span>
+                <span className="text-sm text-dos-warning font-medium">Unassigned</span>
               )}
             </div>
-            {!readOnly && (
-              <button
-                onClick={() => { setSelected(owner?.id || ''); setEditing(true); }}
-                className="text-[10px] text-dos-muted hover:text-dos-accent underline underline-offset-2 shrink-0 transition-colors"
-              >
-                edit
-              </button>
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              {/* Claim button: unassigned + workspace member + not read-only */}
+              {!owner && canClaim && !readOnly && (
+                <button
+                  onClick={() => {
+                    const me = members.find((m) => m.id === currentUserId);
+                    if (me) onSave(me);
+                  }}
+                  className="text-[10px] px-2.5 py-1 rounded-md bg-dos-accent/10 text-dos-accent border border-dos-accent/30 hover:bg-dos-accent/20 font-semibold transition-all"
+                >
+                  Claim
+                </button>
+              )}
+              {/* Assign/edit: only for non-read-only users (project owner can always reassign) */}
+              {!readOnly && (
+                <button
+                  onClick={() => { setSelected(owner?.id || ''); setEditing(true); }}
+                  className="text-[10px] text-dos-muted hover:text-dos-accent underline underline-offset-2 transition-colors"
+                >
+                  {owner ? 'edit' : 'assign'}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -352,6 +367,7 @@ function SubtasksSection({ node, allNodes }) {
 function OverviewTab({
   node, owner, members, onOwnerSave, readOnly, allNodes, currentUserId, onOpenWiki, projects,
   okrPlans, patchNodeKR, syncKRLinkKR, patchDescription, allowDescriptionEdit = true,
+  isWorkspaceMember = false,
 }) {
   const { T } = useTerminology();
   const [descDraft, setDescDraft] = useState(node.description || '');
@@ -382,7 +398,14 @@ function OverviewTab({
     <div className="space-y-4">
       {/* Core fields */}
       <div className="bg-dos-surface2/60 rounded-xl divide-y divide-dos-border">
-        <OwnerRow owner={owner} members={members} onSave={onOwnerSave} readOnly={readOnly} />
+        <OwnerRow
+          owner={owner}
+          members={members}
+          onSave={onOwnerSave}
+          readOnly={readOnly}
+          canClaim={isWorkspaceMember && !owner}
+          currentUserId={currentUserId}
+        />
 
         {/* Reporter row — project owner */}
         <div className="flex items-start gap-3 py-2.5">
@@ -424,45 +447,14 @@ function OverviewTab({
           </div>
         )}
 
-        {node.project_id && (
+        {node.project_id && nodeProject && (
           <div className="flex items-start gap-3 py-2.5">
             <GitBranch size={14} className="text-dos-muted mt-0.5 shrink-0" />
-            <div>
+            <div className="flex-1 min-w-0">
               <div className="text-[10px] text-dos-muted uppercase tracking-wider mb-0.5">Project</div>
-              <div className="text-sm text-dos-text">{node.project_id}</div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Description */}
-      <div>
-        <div className="text-[10px] text-dos-muted uppercase tracking-wider mb-2">Description</div>
-        {!allowDescriptionEdit || !patchDescription ? (
-          node.description ? (
-            <p className="text-sm text-dos-text leading-relaxed">{node.description}</p>
-          ) : (
-            <p className="text-xs text-dos-muted italic">No description</p>
-          )
-        ) : (
-          <div className="space-y-2">
-            <textarea
-              value={descDraft}
-              onChange={(e) => setDescDraft(e.target.value)}
-              rows={4}
-              className="w-full bg-dos-surface2 border border-dos-border rounded-lg px-3 py-2 text-sm text-dos-text resize-none focus:outline-none focus:ring-1 focus:ring-dos-accent"
-              placeholder="Add a description…"
-            />
-            <div className="flex items-center gap-2 flex-wrap">
-              <button
-                type="button"
-                onClick={saveDescription}
-                disabled={descSaving}
-                className="px-3 py-1.5 rounded-lg bg-dos-accent text-white text-xs font-medium hover:bg-dos-accent/90 disabled:opacity-50"
-              >
-                {descSaving ? 'Saving…' : 'Save description'}
-              </button>
-              {descErr && <span className="text-[10px] text-dos-danger">{descErr}</span>}
+              <div className="text-sm text-dos-text truncate" title={nodeProject.name}>
+                {nodeProject.name.length > 28 ? nodeProject.name.slice(0, 28) + '…' : nodeProject.name}
+              </div>
             </div>
           </div>
         )}
@@ -676,6 +668,26 @@ export default function TaskDrawer() {
   const meetings = data?.meetings || [];
   const projects = data?.projects || [];
   const okrPlans = data?.okr_plans || [];
+
+  // Is this user a workspace member of the node's project?
+  const nodeProject = node ? projects.find((p) => p.id === node.project_id) : null;
+  const isWorkspaceMember = !!(
+    nodeProject && (
+      nodeProject.owner_id === currentUserId ||
+      (nodeProject.workspace_contributor_ids || []).includes(currentUserId) ||
+      (nodeProject.stakeholders || []).some((s) => s.member_id === currentUserId)
+    )
+  );
+
+  async function patchNodeOwner(member) {
+    if (!node?.id) return;
+    setOwnerOverride(node.id, member); // optimistic local update
+    await fetchAuthJSON(`${API}/tasks/${node.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ owner_id: member?.id || null, user_id: currentUserId }),
+    });
+    await queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+  }
 
   async function patchNodeKR(fields) {
     if (!node?.id) return;
@@ -912,7 +924,7 @@ export default function TaskDrawer() {
                 node={node}
                 owner={owner}
                 members={members}
-                onOwnerSave={(m) => setOwnerOverride(node.id, m)}
+                onOwnerSave={patchNodeOwner}
                 readOnly={hodViewOnly}
                 allNodes={allNodes}
                 currentUserId={currentUserId}
@@ -923,6 +935,7 @@ export default function TaskDrawer() {
                 syncKRLinkKR={syncKRLinkKR}
                 patchDescription={patchNodeDescription}
                 allowDescriptionEdit
+                isWorkspaceMember={isWorkspaceMember}
               />
             )}
             {activeTab === 'comments' && (

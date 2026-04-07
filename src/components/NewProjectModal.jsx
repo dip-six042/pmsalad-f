@@ -255,7 +255,7 @@ export default function NewProjectModal({ members, onClose, onSuccess }) {
   const [milestones, setMilestones] = useState([{ title: '', date: '' }]);
   const [risks, setRisks] = useState([{ description: '', severity: 'medium' }]);
 
-  async function handleCreate(asDraft = false) {
+  async function handleCreate(asDraft = false, launchWorkspace = false) {
     if (!name.trim()) { setError('Project name is required.'); return; }
     setSaving(true);
     setError('');
@@ -269,16 +269,15 @@ export default function NewProjectModal({ members, onClose, onSuccess }) {
         status: asDraft ? 'draft' : 'active',
         success_metrics: successMetrics,
         definition_of_done: definitionOfDone,
-        // You are the project owner; extra stakeholders here (CEO still merged on backend)
         stakeholders: stakeholders.map((s) => ({ member_id: s.member_id, role: s.role })).filter((s) => s.member_id),
         dependencies: dependencies.filter(Boolean),
         constraints: constraints.filter(Boolean),
         milestones: milestones.filter((m) => m.title),
         risks: risks.filter((r) => r.description),
-        created_by: currentUserId, // ensures creator is auto-added as stakeholder even if not owner
+        created_by: currentUserId,
       };
-      await fetchAuthJSON(`${API}/projects`, { method: 'POST', body: JSON.stringify(body) });
-      onSuccess();
+      const result = await fetchAuthJSON(`${API}/projects`, { method: 'POST', body: JSON.stringify(body) });
+      onSuccess(launchWorkspace ? { projectId: result?.project?.id, project: result?.project, launchWorkspace: true } : null);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -523,9 +522,14 @@ export default function NewProjectModal({ members, onClose, onSuccess }) {
                 </button>
               </>
             ) : (
-              <button onClick={() => handleCreate(false)} disabled={!name.trim() || saving} className="btn-primary text-xs px-5">
-                {saving ? 'Creating…' : 'Create Project'}
-              </button>
+              <>
+                <button onClick={() => handleCreate(false)} disabled={!name.trim() || saving} className="text-xs text-dos-muted hover:text-dos-text transition-colors disabled:opacity-40">
+                  Create without workspace
+                </button>
+                <button onClick={() => handleCreate(false, true)} disabled={!name.trim() || saving} className="btn-primary text-xs flex items-center gap-1.5 px-4">
+                  {saving ? 'Creating…' : <><span>Set up Workspace</span> <ChevronRight size={12} /></>}
+                </button>
+              </>
             )}
           </div>
         </div>

@@ -15,7 +15,7 @@ const ROUTE_LABELS = {
   '/workflow/escalations': 'Escalations',
   '/people/org-chart': 'Org Chart',
   '/people/teams': 'Teams',
-  '/intelligence/assistant': 'AI Assistant',
+  '/intelligence/assistant': 'Aurora',
   '/intelligence/insights': 'Insights',
   '/intelligence/okr': 'OKR Impact',
   '/intelligence/quarterly': 'Quarterly Plan',

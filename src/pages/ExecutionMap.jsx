@@ -229,7 +229,7 @@ function DependencyNode({ data, selected }) {
             <span style={{ color: 'rgb(var(--dos-muted))', fontSize: 10 }} className="truncate">{data.owner}</span>
           </>
         ) : (
-          <span style={{ color: 'rgb(var(--dos-muted))', fontSize: 10 }}>Unassigned</span>
+          <span style={{ color: '#F59E0B', fontSize: 10, fontWeight: 600 }}>⚠ Unassigned</span>
         )}
         <div className="ml-auto flex items-center gap-1 shrink-0">
           <StatusIcon size={8} style={{ color: dotColor }} />
@@ -1060,19 +1060,32 @@ function ExecMapPanel({ allProjects, selectedProjectId, setSelectedProjectId, al
 
 // ── Project selector ──────────────────────────────────────────────────────────
 // Receives user-scoped projects from parent — no separate fetch needed.
+function truncateProjectName(name, max = 22) {
+  if (!name) return 'Project';
+  return name.length > max ? name.slice(0, max) + '…' : name;
+}
+
 function ProjectSelector({ projects, selectedProjectId, setSelectedProjectId }) {
   if (projects.length === 0) return null;
   const selected = projects.find((p) => p.id === selectedProjectId);
   return (
     <div className="flex items-center gap-1.5">
       <span className="text-[10px] text-dos-muted hidden lg:block">Project:</span>
-      <select
-        value={selectedProjectId || ''}
-        onChange={(e) => setSelectedProjectId(e.target.value)}
-        className="text-xs font-medium bg-dos-surface2 border border-dos-border rounded-lg text-dos-text pl-3 py-1.5 min-w-[8rem] max-w-[14rem] truncate"
-      >
-        {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-      </select>
+      <div className="relative">
+        <select
+          value={selectedProjectId || ''}
+          onChange={(e) => setSelectedProjectId(e.target.value)}
+          className="text-xs font-medium bg-dos-surface2 border border-dos-border rounded-lg text-transparent pl-3 pr-6 py-1.5 min-w-[8rem] max-w-[14rem] cursor-pointer focus:outline-none focus:border-dos-accent appearance-none"
+          title={selected?.name || ''}
+        >
+          {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+        {/* Overlay the truncated label on top of the invisible select text */}
+        <span className="pointer-events-none absolute inset-0 flex items-center pl-3 pr-6 text-xs font-medium text-dos-text truncate">
+          {truncateProjectName(selected?.name)}
+        </span>
+        <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-dos-muted" style={{ fontSize: 9 }}>▾</span>
+      </div>
       {selected && (
         <span className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded border ${
           selected.status === 'active' ? 'text-dos-accent border-dos-accent/20 bg-dos-accent/8' : 'text-dos-muted border-dos-border'
@@ -1167,7 +1180,9 @@ function ExecutionMapInner() {
   const isCEO      = currentMember?.role_type === 'ceo';
   const isPM       = currentMember?.role_type === 'pm';
   const isTeamLead = currentMember?.role_type === 'team_lead';
-  const canSeeTeamMode = isCEO || isPM || isTeamLead;
+  // Project owners always get team-mode access regardless of role_type
+  const isProjectOwner = allProjects.some((p) => p.owner_id === currentUserId);
+  const canSeeTeamMode = isCEO || isPM || isTeamLead || isProjectOwner;
 
   // Guard: if URL said mode=team but this user can't see team mode, fall back to personal
   useEffect(() => {
@@ -1175,14 +1190,14 @@ function ExecutionMapInner() {
   }, [canSeeTeamMode, mapMode]);
 
   // CEO is always read-only.
-  // Team leads and PM are read-only when viewing team maps; they can edit in their own personal map.
-  const mapReadOnly = isCEO || ((isTeamLead || isPM) && mapMode === 'team');
+  // Team leads, PMs, and project owners are read-only when viewing team maps; can edit in personal map.
+  const mapReadOnly = isCEO || ((isTeamLead || isPM || isProjectOwner) && mapMode === 'team');
 
-  // Reports: who this user can drill into — keyed by manager_id (direct reports only)
-  // team_lead → direct reports (manager_id === currentUserId); pm → all members except self; ceo → nobody (team-level only)
+  // Reports: who this user can drill into in team mode
+  // team_lead → direct reports; pm/project_owner → all members except self; ceo → nobody (dept-level only)
   const myReports = isTeamLead && currentMember
     ? members.filter((m) => m.manager_id === currentUserId)
-    : isPM
+    : (isPM || isProjectOwner)
     ? members.filter((m) => m.id !== currentUserId)
     : [];
 
@@ -1280,6 +1295,11 @@ function ExecutionMapInner() {
     ? projectNodes.filter((n) => n.owner_id !== currentUserId && n.type !== 'approval_gate' && n.status !== 'resolved')
     : projectNodes.filter((n) => nodeMatchesStatusFilter(n, statusFilter));
 
+  // ── Workspace visibility: non-members only see their own tasks ──────────────
+  const isWorkspaceMember = canSeeTeamMode ||
+    (selectedProject?.workspace_contributor_ids || []).includes(currentUserId) ||
+    selectedProject?.owner_id === currentUserId;
+
   // ── Personal-scope helper ────────────────────────────────────────────────────
   // Returns nodes relevant to a specific user's personal map:
   //   • nodes assigned to them  (tasks, approval gates they own, external deps they own)
@@ -1288,6 +1308,14 @@ function ExecutionMapInner() {
   // Dep lookup uses projectNodes (not statusFiltered) so deps are found regardless of
   // which status tab is active; the status filter is applied on the result.
   const buildPersonalScope = (userId) => {
+    // Non-workspace-members only see their own tasks — no dependency context
+    if (!isWorkspaceMember) {
+      return statusFiltered.filter((n) => n.owner_id === userId).map((n) => ({
+        ...n,
+        perspective_role: n.canonical_type === 'approval_gate' ? 'approval_pending' : 'mine',
+      }));
+    }
+
     const ownedIds = new Set(
       projectNodes.filter((n) => n.owner_id === userId && !n.parent_node_id).map((n) => n.id)
     );
@@ -1295,26 +1323,47 @@ function ExecutionMapInner() {
     projectNodes.filter((n) => n.owner_id === userId).forEach((n) => {
       (n.depends_on || []).forEach((id) => depIds.add(id));
     });
+    // downstream: nodes that depend on this user's tasks
+    const downstreamIds = new Set();
+    projectNodes.forEach((n) => {
+      if (!ownedIds.has(n.id) && (n.depends_on || []).some((d) => ownedIds.has(d))) {
+        downstreamIds.add(n.id);
+      }
+    });
+
     return statusFiltered
       .filter((n) => ownedIds.has(n.id) || depIds.has(n.id))
       .map((n) => {
-        if (ownedIds.has(n.id)) return n; // own work — keep original type
+        if (ownedIds.has(n.id)) {
+          // own work: perspective_role = mine (or approval_pending if gate awaiting action)
+          const role = (n.canonical_type === 'approval_gate' && n.status === 'pending')
+            ? 'approval_pending'
+            : (n.canonical_type === 'approval_gate' && n.requester_id === userId)
+            ? 'approval_requested'
+            : 'mine';
+          return { ...n, perspective_role: role };
+        }
         // Nodes this user depends on: surface as dependency or approval gate
         // (mirrors the My Team individual-member view transformation)
-        return { ...n, type: n.type === 'approval_gate' ? 'approval_gate' : 'external' };
+        const role = downstreamIds.has(n.id) ? 'dependent' : 'dependency';
+        return {
+          ...n,
+          type: n.type === 'approval_gate' ? 'approval_gate' : 'external',
+          perspective_role: role,
+        };
       });
   };
 
   // Role-aware graph filter
   const employeeFiltered = (() => {
-    // Personal mode (admin-level users + standard employees):
+    // Personal mode (or users with no team-mode access):
     // show only what directly concerns this user — their work and what they're waiting on
-    if (mapMode === 'personal' || (!isCEO && !isPM && !isTeamLead)) {
+    if (mapMode === 'personal' || (!isCEO && !isPM && !isTeamLead && !isProjectOwner)) {
       return buildPersonalScope(currentUserId);
     }
 
-    // Team mode: existing team/dept drill-down logic
-    if ((isTeamLead || isPM) && teamViewMemberId) {
+    // Team mode: individual member drill-down (team leads, PMs, and project owners)
+    if ((isTeamLead || isPM || isProjectOwner) && teamViewMemberId) {
       // Individual member perspective: their own work stays as tasks;
       // what they are waiting on (owned by someone else) is translated to dependency/approval types.
       const memberBase = statusFilter === 'all'
@@ -1347,9 +1396,10 @@ function ExecutionMapInner() {
         : allNodes.filter((n) => nodeMatchesStatusFilter(n, statusFilter));
       return teamBase.filter((n) => deptMemberIds.has(n.owner_id));
     }
-    // Team lead "All in [workspace]" — show full project DAG as source-of-truth
-    if (isTeamLead) {
-      return statusFiltered;
+    // Team lead / project owner "All in [workspace]" — source-of-truth DAG.
+    // Force every node to 'internal' (TASK) — the ALL view shows structural flow, not user perspective.
+    if (isTeamLead || isProjectOwner) {
+      return statusFiltered.map((n) => ({ ...n, type: 'internal', canonical_type: 'task' }));
     }
     // CEO/PM in team mode with no dept chosen yet — show nothing until auto-select kicks in
     if (isCEO || isPM) return [];
@@ -1729,8 +1779,8 @@ function ExecutionMapInner() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {/* Personal / Team toggle — team leads, PMs, and CEO */}
-          {(isCEO || isPM || isTeamLead) && (
+          {/* Personal / Team toggle — team leads, PMs, CEO, and project owners */}
+          {(isCEO || isPM || isTeamLead || isProjectOwner) && (
             <div className="flex gap-0.5 bg-dos-surface2 border border-dos-border rounded-lg p-0.5">
               <button
                 onClick={() => { setMapMode('personal'); setTeamPanelOpen(false); }}
@@ -1862,8 +1912,8 @@ function ExecutionMapInner() {
       {/* Canvas */}
       <div className="flex-1 flex min-h-0">
       <div className="relative flex-1 min-w-0">
-        {/* Team panel — visible to team leads, PMs, and CEO in team mode only */}
-        {(isTeamLead || isPM || isCEO) && mapMode === 'team' && (
+        {/* Team panel — visible to team leads, PMs, CEO, and project owners in team mode only */}
+        {(isTeamLead || isPM || isCEO || isProjectOwner) && mapMode === 'team' && (
           <div className="absolute top-4 left-4 z-10">
             {/* Trigger button */}
             <button
@@ -1922,8 +1972,8 @@ function ExecutionMapInner() {
                   </>
                 )}
 
-                {/* PM + Team Lead view: workspace-scoped — "All in [workspace]" + individual perspectives */}
-                {(isPM || isTeamLead) && (() => {
+                {/* PM + Team Lead + Project Owner view: workspace-scoped — "All in [workspace]" + individual perspectives */}
+                {(isPM || isTeamLead || isProjectOwner) && (() => {
                   const workspaceName = selectedProject?.workspace_name || selectedProject?.name || 'Workspace';
                   // Workspace members: all contributors to the selected project who have tasks,
                   // falling back to all stakeholders. Not limited to direct reports —

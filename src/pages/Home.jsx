@@ -681,9 +681,11 @@ function ProjectSummaryStrip({ projects, nodes, okrPlans, currentUserId, onSelec
 }
 
 // ── Meeting Review Cards — shows pending review assignments from team lead/PM ──
+// Auto-opens the review modal on first load if there are pending items (login popup behavior).
 function MeetingReviewCards({ currentUserId }) {
   const [reviews, setReviews] = useState([]);
   const [activeReview, setActiveReview] = useState(null);
+  const hasAutoOpened = useRef(false);
 
   const fetchReviews = useCallback(async () => {
     if (!currentUserId) return;
@@ -695,7 +697,13 @@ function MeetingReviewCards({ currentUserId }) {
       }
       const data = await res.json();
       console.debug('[MeetingReviewCards] fetched for', currentUserId, '→', data.reviews?.length ?? 0, 'pending');
-      setReviews(data.reviews || []);
+      const incoming = data.reviews || [];
+      setReviews(incoming);
+      // Auto-open the most recent review as a popup on first successful load
+      if (!hasAutoOpened.current && incoming.length > 0) {
+        hasAutoOpened.current = true;
+        setActiveReview(incoming[0]);
+      }
     } catch (err) {
       console.warn('[MeetingReviewCards] fetch error:', err);
     }

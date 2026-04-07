@@ -54,7 +54,7 @@ const DOC_TYPES = [
 const ACCEPT = DOC_TYPES.map((t) => t.ext).join(',');
 
 // ── AI Suggest Modal ──────────────────────────────────────────────────────────
-function AISuggestModal({ currentUserId, projectId, quarter, planTitle, onApply, onClose, currentPlanExists }) {
+function AISuggestModal({ currentUserId, projectId, quarter, planTitle, onApply, onClose, currentPlanExists, members = [], stakeholders = [] }) {
   const [docText, setDocText] = useState('');
   const [uploadedFiles, setUploadedFiles] = useState([]);
   const [suggesting, setSuggesting] = useState(false);
@@ -302,22 +302,37 @@ function AISuggestModal({ currentUserId, projectId, quarter, planTitle, onApply,
               <div className="bg-dos-accent/5 px-3 py-2 text-[10px] font-semibold text-dos-accent flex items-center gap-1.5">
                 <Sparkles size={10} /> {suggestion.plan_title}
               </div>
-              <div className="divide-y divide-dos-border max-h-52 overflow-y-auto">
+              <div className="divide-y divide-dos-border max-h-60 overflow-y-auto">
                 {(suggestion.objectives || []).map((obj, i) => (
                   <div key={i} className="px-3 py-2.5">
                     <div className="text-xs font-medium text-dos-text mb-1.5">{obj.title}</div>
-                    {(obj.key_results || []).map((kr, j) => (
-                      <div key={j} className="text-[10px] text-dos-muted pl-3 flex items-start gap-1.5 mb-0.5">
-                        <span className="text-dos-accent/60 shrink-0 mt-0.5">·</span>
-                        <span className="flex-1">{kr.title}</span>
-                        {kr.target_value && <span className="shrink-0 text-dos-muted/60 font-mono">{kr.target_value} {kr.unit}</span>}
-                      </div>
-                    ))}
+                    {(obj.key_results || []).map((kr, j) => {
+                      // Resolve suggested_owner name to a member for display
+                      const ownerName = kr.suggested_owner?.trim() || '';
+                      const resolvedMember = ownerName
+                        ? [...(stakeholders || [])].map((s) => members.find((m) => m.id === s.member_id)).filter(Boolean).find(
+                            (m) => m.name.toLowerCase().includes(ownerName.toLowerCase()) || ownerName.toLowerCase().includes(m.name.toLowerCase().split(' ')[0])
+                          )
+                        : null;
+                      const displayOwner = resolvedMember?.name || ownerName || null;
+                      return (
+                        <div key={j} className="text-[10px] text-dos-muted pl-3 flex items-start gap-1.5 mb-1">
+                          <span className="text-dos-accent/60 shrink-0 mt-0.5">·</span>
+                          <span className="flex-1">{kr.title}</span>
+                          {kr.target_value && <span className="shrink-0 text-dos-muted/60 font-mono mr-2">{kr.target_value} {kr.unit}</span>}
+                          {displayOwner && (
+                            <span className="shrink-0 px-1.5 py-0.5 rounded bg-dos-surface2 border border-dos-border text-[9px] text-dos-muted font-medium">
+                              {displayOwner}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 ))}
               </div>
               <div className="px-3 py-2 border-t border-dos-border bg-dos-surface2/40 text-[10px] text-dos-muted">
-                Review and confirm — you can edit each objective after applying.
+                Review and confirm — owners are pre-assigned and you can edit after applying.
               </div>
             </div>
           )}
@@ -1334,17 +1349,35 @@ export default function ProjectOKRTab({ project }) {
   }
 
   async function applyAISuggestion(suggestion) {
+    // Build a name → member ID lookup from project stakeholders
+    const stakeholderMembers = (project?.stakeholders || [])
+      .map((s) => members.find((m) => m.id === s.member_id))
+      .filter(Boolean);
+
+    function resolveDriId(suggestedOwner) {
+      if (!suggestedOwner || !suggestedOwner.trim()) return null;
+      const lc = suggestedOwner.toLowerCase().trim();
+      // Try exact name match first, then partial first-name match, then job title/role
+      return (
+        stakeholderMembers.find((m) => m.name.toLowerCase() === lc)?.id ||
+        stakeholderMembers.find((m) => m.name.toLowerCase().includes(lc) || lc.includes(m.name.toLowerCase().split(' ')[0]))?.id ||
+        stakeholderMembers.find((m) => (m.job_title || '').toLowerCase().includes(lc) || (m.role_type || '').toLowerCase().includes(lc))?.id ||
+        null
+      );
+    }
+
+    const ts = Date.now();
     const newObjectives = (suggestion.objectives || []).map((obj, i) => ({
-      id: `obj_ai_${Date.now()}_${i}`,
+      id: `obj_ai_${ts}_${i}`,
       title: obj.title,
       category: obj.category || 'General',
       key_results: (obj.key_results || []).map((kr, j) => ({
-        id: `kr_ai_${Date.now()}_${i}_${j}`,
+        id: `kr_ai_${ts}_${i}_${j}`,
         title: kr.title,
         target_value: kr.target_value || 100,
         unit: kr.unit || 'percent',
         weight: kr.weight || 0.5,
-        dri_id: null,
+        dri_id: resolveDriId(kr.suggested_owner),
         linked_node_ids: [],
         monthly_snapshots: [],
       })),
@@ -1352,9 +1385,10 @@ export default function ProjectOKRTab({ project }) {
     if (plan) {
       await savePlan({ objectives: [...(plan.objectives || []), ...newObjectives] });
     } else {
-      // Create a new plan then add objectives
-      const quarter = plan?.quarter || 'Q2';
-      const year = plan?.year || new Date().getFullYear();
+      // Create a new plan then add objectives (plan is null here)
+      const now = new Date();
+      const quarter = `Q${Math.floor(now.getMonth() / 3) + 1}`;
+      const year = now.getFullYear();
       const res = await fetchAuthJSON(`${API}/okr-planning`, {
         method: 'POST',
         body: JSON.stringify({
@@ -1499,6 +1533,8 @@ export default function ProjectOKRTab({ project }) {
           quarter={plan?.quarter?.replace('Q', '') || '2'}
           planTitle={plan?.title}
           currentPlanExists={!!plan}
+          members={members}
+          stakeholders={project?.stakeholders || []}
           onApply={applyAISuggestion}
           onClose={() => setShowAISuggest(false)}
         />

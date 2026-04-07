@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Plus, FileText, ChevronRight, ArrowUpRight, Hand, Search } from 'lucide-react';
+import { Plus, FileText, ChevronRight, ArrowUpRight, Hand, Search, Trash2 } from 'lucide-react';
 import { useWorkspaceData, apiPost } from '../data/useWorkspaceData';
 import { usePageState } from '../data/usePageState';
 import { NodeChip, AILabel } from '../components/SharedComponents';
@@ -126,10 +126,13 @@ export default function OrgAIChat() {
   const [activeSessionId, setActiveSessionId] = usePageState('chat_session', null);
   const [sessions, setSessions] = useState([]);
   const [input, setInput] = useState('');
+  const [sessionSearch, setSessionSearch] = useState('');
   const [loading, setLoading] = useState(false);
   const scrollRef = useRef(null);
+  const inputRef = useRef(null);
   const location = useLocation();
   const newSessionParam = new URLSearchParams(location.search).get('newSession');
+  const prefillText = location.state?.prefill || null;
 
   const activeSession = sessions.find((s) => s.id === activeSessionId) || null;
   const messages = activeSession?.messages || [];
@@ -137,6 +140,20 @@ export default function OrgAIChat() {
   useEffect(() => {
     scrollRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading]);
+
+  // Handle prefill from "Ask AI" button on a task/node
+  const prefillApplied = useRef(false);
+  useEffect(() => {
+    if (!prefillText || prefillApplied.current) return;
+    prefillApplied.current = true;
+    setInput(prefillText);
+    // Open a new session for the task query
+    const id = `sess_task_${Date.now()}`;
+    const newSession = { id, user_id: selectedUser, title: 'New session', lastActive: Date.now(), messages: [] };
+    setSessions((prev) => [newSession, ...prev]);
+    setActiveSessionId(id);
+    setTimeout(() => inputRef.current?.focus(), 100);
+  }, [prefillText, selectedUser, setActiveSessionId]);
 
   useEffect(() => {
     if (!data?.team_members?.length) return;
@@ -411,8 +428,17 @@ export default function OrgAIChat() {
 
   const visibleSessions = sessions
     .filter((s) => s.user_id === selectedUser)
+    .filter((s) => !sessionSearch.trim() || s.title.toLowerCase().includes(sessionSearch.toLowerCase()))
     .slice()
     .sort((a, b) => (b.lastActive || 0) - (a.lastActive || 0));
+
+  function deleteSession(id) {
+    setSessions((prev) => prev.filter((s) => s.id !== id));
+    if (activeSessionId === id) {
+      const remaining = sessions.filter((s) => s.id !== id && s.user_id === selectedUser);
+      setActiveSessionId(remaining[0]?.id ?? null);
+    }
+  }
 
   return (
     <div className="flex flex-col w-full min-w-0 h-[calc(100vh-3rem)] overflow-hidden bg-dos-bg">
@@ -420,7 +446,7 @@ export default function OrgAIChat() {
       <div className="px-6 lg:px-8 pt-7 pb-4 border-b border-dos-border w-full min-w-0">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
-            <h1 className="text-2xl font-semibold text-dos-text">Dependency AI</h1>
+            <h1 className="text-2xl font-semibold text-dos-text">Aurora</h1>
             <p className="text-sm text-dos-muted mt-1 max-w-xl">
               {canBroadenScope && viewScope === 'organization'
                 ? 'Ask across the organization — blockers, accountability, timelines, and decisions.'
@@ -469,7 +495,17 @@ export default function OrgAIChat() {
               New session
             </button>
 
-            <div className="mt-4 min-h-0 flex-1 overflow-y-auto pr-1">
+            <div className="mt-3 relative">
+              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-dos-muted pointer-events-none" />
+              <input
+                value={sessionSearch}
+                onChange={(e) => setSessionSearch(e.target.value)}
+                placeholder="Search sessions…"
+                className="input-field w-full pl-7 text-xs py-2"
+              />
+            </div>
+
+            <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1">
               <div className="text-xs font-semibold uppercase tracking-wider text-dos-muted mb-3">Recent sessions</div>
 
               {visibleSessions.length === 0 ? (
@@ -479,25 +515,37 @@ export default function OrgAIChat() {
                   {visibleSessions.map((s) => {
                     const active = s.id === activeSessionId;
                     return (
-                      <button
+                      <div
                         key={s.id}
-                        type="button"
-                        onClick={() => setActiveSessionId(s.id)}
-                        className={`w-full text-left rounded-xl border px-3 py-2.5 flex items-start gap-3 transition-all ${
+                        className={`group relative rounded-xl border flex items-start gap-3 transition-all ${
                           active
                             ? 'bg-dos-accent/10 border-dos-accent/30'
                             : 'bg-white/40 border-transparent hover:bg-dos-surface2 hover:border-dos-border'
                         }`}
                       >
-                        <div className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${active ? 'border-dos-accent/30 text-dos-accent bg-white' : 'border-dos-border bg-white'}`}>
-                          <FileText size={16} />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-semibold text-dos-text truncate">{s.title}</div>
-                          <div className="text-[11px] text-dos-muted/90 mt-0.5 truncate">Last active: {new Date(s.lastActive).toLocaleString()}</div>
-                        </div>
-                        <ChevronRight size={16} className={active ? 'text-dos-accent' : 'text-dos-muted/80'} />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveSessionId(s.id)}
+                          className="flex-1 text-left px-3 py-2.5 flex items-start gap-3 min-w-0"
+                        >
+                          <div className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${active ? 'border-dos-accent/30 text-dos-accent bg-white' : 'border-dos-border bg-white'}`}>
+                            <FileText size={16} />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-semibold text-dos-text truncate">{s.title}</div>
+                            <div className="text-[11px] text-dos-muted/90 mt-0.5 truncate">Last active: {new Date(s.lastActive).toLocaleString()}</div>
+                          </div>
+                          <ChevronRight size={16} className={active ? 'text-dos-accent' : 'text-dos-muted/80'} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); deleteSession(s.id); }}
+                          className="absolute right-2 top-2 opacity-0 group-hover:opacity-100 p-1 rounded text-dos-muted hover:text-dos-danger transition-all"
+                          title="Delete session"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -512,9 +560,9 @@ export default function OrgAIChat() {
                 <div className="flex flex-col items-center justify-center h-full gap-6">
                   <div className="text-center">
                     <div className="text-4xl mb-3 opacity-40">◎</div>
-                    <h3 className="text-sm font-semibold mb-1">Dependency AI</h3>
+                    <h3 className="text-sm font-semibold mb-1">Aurora</h3>
                     <p className="text-xs text-dos-muted">
-                      Ask DependencyAI about blockers, accountability, timelines, and decisions
+                      Ask Aurora about blockers, accountability, timelines, and decisions
                     </p>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2 w-full max-w-xl">
@@ -618,7 +666,7 @@ export default function OrgAIChat() {
                       <span className="loading-dot w-1.5 h-1.5 rounded-full bg-dos-accent" />
                       <span className="loading-dot w-1.5 h-1.5 rounded-full bg-dos-accent" />
                     </div>
-                    <span className="text-xs text-dos-muted">Dependency AI is thinking…</span>
+                    <span className="text-xs text-dos-muted">Aurora is thinking…</span>
                   </div>
                 </div>
               )}
@@ -630,10 +678,11 @@ export default function OrgAIChat() {
             <div className="px-6 lg:px-6 py-4 border-t border-dos-border bg-white/50">
               <div className="flex gap-2">
                 <input
+                  ref={inputRef}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && sendMessage()}
-                  placeholder="Ask DependencyAI a question…"
+                  placeholder="Ask Aurora a question…"
                   className="input-field flex-1"
                   disabled={loading}
                 />

@@ -3,7 +3,7 @@
 // Tabs: Flow | People | Attach
 // ============================================================================
 import React, { useState, useMemo, useEffect } from 'react';
-import { X, ArrowRight, Trash2, Plus, CheckCircle, AlertCircle, ChevronDown, ChevronUp } from 'lucide-react';
+import { X, ArrowRight, Trash2, Plus, CheckCircle, AlertCircle, ChevronDown, ChevronUp, Info } from 'lucide-react';
 
 // ── Visual palette matching ExecutionMap node types ──────────────────────────
 const CHIP_STYLE = {
@@ -639,6 +639,125 @@ function AttachTab({ items, attachSuggestions, attachStates, attachOverrides, on
   );
 }
 
+// ── EXISTING TASK UPDATES TAB ─────────────────────────────────────────────────
+function UpdateCard({ update, accepted, onToggle, onApply }) {
+  const [expanded, setExpanded] = useState(false);
+  const changes = update.suggested_changes || {};
+  const hasChanges = Object.values(changes).some((v) => v != null && v !== '');
+
+  return (
+    <div className={`border rounded-xl overflow-hidden transition-colors ${
+      accepted ? 'border-dos-success/40 bg-dos-success/5' : 'border-dos-border bg-dos-surface2'
+    }`}>
+      <div className="flex items-center gap-3 px-4 py-3">
+        <div className="w-8 h-8 rounded-lg bg-dos-accent/10 flex items-center justify-center shrink-0">
+          <Info size={14} className="text-dos-accent" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="text-sm font-medium text-dos-text truncate">{update.title}</div>
+          <div className="text-[11px] text-dos-muted mt-0.5">
+            {update.source_excerpt ? `"${update.source_excerpt.slice(0, 80)}…"` : 'Referenced in meeting'}
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-dos-surface border border-dos-border text-dos-muted">
+            {Math.round((update.confidence || 0) * 100)}%
+          </span>
+          <button
+            onClick={() => setExpanded((v) => !v)}
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-dos-muted hover:text-dos-text hover:bg-dos-surface transition-all"
+          >
+            {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          </button>
+        </div>
+      </div>
+
+      {expanded && hasChanges && (
+        <div className="px-4 pb-3 space-y-2 border-t border-dos-border/50 pt-3">
+          {changes.status && (
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-dos-muted w-20 shrink-0">Status →</span>
+              <span className="px-2 py-0.5 rounded bg-dos-accent/10 text-dos-accent border border-dos-accent/20 font-medium">{changes.status}</span>
+            </div>
+          )}
+          {changes.description && (
+            <div className="text-xs text-dos-muted">
+              <span className="font-medium text-dos-text">Description: </span>
+              {changes.description.slice(0, 120)}{changes.description.length > 120 ? '…' : ''}
+            </div>
+          )}
+          {changes.new_subtask && (
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-dos-muted w-20 shrink-0">Add subtask</span>
+              <span className="text-dos-text">"{changes.new_subtask}"</span>
+            </div>
+          )}
+          {changes.priority && (
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-dos-muted w-20 shrink-0">Priority →</span>
+              <span className="text-dos-text">{changes.priority}</span>
+            </div>
+          )}
+          {changes.notes && (
+            <div className="text-[11px] text-dos-muted italic">{changes.notes}</div>
+          )}
+        </div>
+      )}
+
+      <div className="flex gap-2 px-4 pb-3">
+        <button
+          onClick={() => onToggle(update.node_id)}
+          className={`flex-1 text-xs py-1.5 rounded-lg font-medium transition-all ${
+            accepted
+              ? 'bg-dos-success text-white'
+              : 'bg-dos-success/10 text-dos-success border border-dos-success/30 hover:bg-dos-success/20'
+          }`}
+        >
+          {accepted ? '✓ Will apply' : 'Apply update'}
+        </button>
+        <button
+          onClick={() => onToggle(update.node_id, false)}
+          className="flex-1 text-xs py-1.5 rounded-lg font-medium bg-dos-surface border border-dos-border text-dos-muted hover:text-dos-text transition-all"
+        >
+          Skip
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function UpdatesTab({ existingTaskUpdates, acceptedUpdates, onToggle }) {
+  if (!existingTaskUpdates?.length) {
+    return (
+      <div className="space-y-3">
+        <div className="text-[10px] font-bold text-dos-muted uppercase tracking-widest mb-1">
+          Existing Task Updates
+        </div>
+        <p className="text-xs text-dos-muted italic">No existing tasks referenced in this meeting.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="text-[10px] font-bold text-dos-muted uppercase tracking-widest mb-1">
+        Existing Task Updates ({existingTaskUpdates.length})
+      </div>
+      <p className="text-xs text-dos-muted leading-relaxed">
+        AI detected references to existing tasks. Review and confirm suggested updates.
+      </p>
+      {existingTaskUpdates.map((update) => (
+        <UpdateCard
+          key={update.node_id}
+          update={update}
+          accepted={!!acceptedUpdates[update.node_id]}
+          onToggle={(nodeId, accept = true) => onToggle(nodeId, accept)}
+        />
+      ))}
+    </div>
+  );
+}
+
 // ── MAIN MODAL ────────────────────────────────────────────────────────────────
 export default function SmartCommitModal({
   open,
@@ -650,6 +769,8 @@ export default function SmartCommitModal({
   projectName = 'Project',
   existingNodes = [],
   fingerprint,
+  existingTaskUpdates = [],
+  projects = [],
   onConfirm,
   onCancel,
 }) {
@@ -659,6 +780,9 @@ export default function SmartCommitModal({
   const [newPeople, setNewPeople] = useState({});
   const [attachStates, setAttachStates] = useState({});
   const [attachOverrides, setAttachOverrides] = useState({});
+  const [acceptedUpdates, setAcceptedUpdates] = useState({});
+  // Per-item project override for cross-project items
+  const [projectOverrides, setProjectOverrides] = useState({});
 
   // Reset when modal opens
   useEffect(() => {
@@ -669,6 +793,8 @@ export default function SmartCommitModal({
       setNewPeople({});
       setAttachStates({});
       setAttachOverrides({});
+      setAcceptedUpdates({});
+      setProjectOverrides({});
     }
   }, [open]); // eslint-disable-line
 
@@ -700,6 +826,10 @@ export default function SmartCommitModal({
     });
   };
 
+  const handleUpdateToggle = (nodeId, accept = true) => {
+    setAcceptedUpdates((prev) => ({ ...prev, [nodeId]: accept }));
+  };
+
   const handleConfirm = () => {
     onConfirm({
       approved_items: items,
@@ -708,13 +838,32 @@ export default function SmartCommitModal({
       connections,
       attach_suggestions: buildFinalAttachSuggestions(),
       fingerprint,
+      project_overrides: projectOverrides,
+      accepted_task_updates: Object.entries(acceptedUpdates)
+        .filter(([, v]) => v)
+        .map(([nodeId]) => {
+          const upd = existingTaskUpdates.find((u) => u.node_id === nodeId);
+          return upd ? { node_id: nodeId, changes: upd.suggested_changes } : null;
+        })
+        .filter(Boolean),
     });
   };
 
+  const acceptedUpdateCount = Object.values(acceptedUpdates).filter(Boolean).length;
+  const crossProjectCount = items.filter((item) =>
+    item?.scope_hint === 'cross_project' || item?.project_reference
+  ).length;
+
   const tabs = [
-    { id: 'flow',   label: 'Flow',   badge: connections.length },
-    { id: 'people', label: 'People', badge: unresolvedCount > 0 ? unresolvedCount : null, alert: unresolvedCount > 0 },
-    { id: 'attach', label: 'Attach', badge: attachSuggestions.length },
+    { id: 'flow',    label: 'Flow',    badge: connections.length },
+    { id: 'people',  label: 'People',  badge: unresolvedCount > 0 ? unresolvedCount : null, alert: unresolvedCount > 0 },
+    { id: 'attach',  label: 'Attach',  badge: attachSuggestions.length },
+    ...(existingTaskUpdates.length > 0
+      ? [{ id: 'updates', label: 'Updates', badge: existingTaskUpdates.length }]
+      : []),
+    ...(crossProjectCount > 0
+      ? [{ id: 'routing', label: 'Routing', badge: crossProjectCount }]
+      : []),
   ];
 
   return (
@@ -796,6 +945,51 @@ export default function SmartCommitModal({
               onOverrideChange={handleAttachOverrideChange}
               existingNodes={existingNodes}
             />
+          )}
+          {activeTab === 'updates' && (
+            <UpdatesTab
+              existingTaskUpdates={existingTaskUpdates}
+              acceptedUpdates={acceptedUpdates}
+              onToggle={handleUpdateToggle}
+            />
+          )}
+          {activeTab === 'routing' && (
+            <div className="space-y-4">
+              <div className="text-[10px] font-bold text-dos-muted uppercase tracking-widest mb-1">
+                Cross-Project Routing
+              </div>
+              <p className="text-xs text-dos-muted leading-relaxed">
+                Some items may belong to different projects. Review and confirm the project assignment for each.
+              </p>
+              {items.map((item, idx) => {
+                if (!item?.scope_hint?.includes('cross') && !item?.project_reference) return null;
+                return (
+                  <div key={idx} className="border border-dos-border rounded-xl p-4 bg-dos-surface2 space-y-2">
+                    <div className="text-sm font-medium text-dos-text">{item.title}</div>
+                    {item.project_reference && (
+                      <div className="text-xs text-dos-muted">
+                        AI suggests: <span className="text-dos-accent">{item.project_reference}</span>
+                      </div>
+                    )}
+                    <div>
+                      <label className="text-[10px] text-dos-muted uppercase tracking-wider block mb-1">
+                        Assign to project
+                      </label>
+                      <select
+                        value={projectOverrides[idx] || ''}
+                        onChange={(e) => setProjectOverrides((prev) => ({ ...prev, [idx]: e.target.value || null }))}
+                        className="w-full text-xs bg-dos-surface border border-dos-border rounded-lg px-2.5 py-1.5 text-dos-text focus:outline-none focus:border-dos-accent"
+                      >
+                        <option value="">— keep default —</option>
+                        {projects.map((p) => (
+                          <option key={p.id} value={p.id}>{p.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                );
+              }).filter(Boolean)}
+            </div>
           )}
         </div>
 

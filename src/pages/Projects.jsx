@@ -2,11 +2,12 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Map, Plus, AlertTriangle, CheckCircle, Clock, Layers, ChevronRight, BarChart2 } from 'lucide-react';
-import { useWorkspaceData, API } from '../data/useWorkspaceData';
+import { useWorkspaceData, API, BOOTSTRAP_QUERY_KEY } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
 import { useApp } from '../context/AppContext';
 import { PageHeader } from '../components/SharedComponents';
 import NewProjectModal from '../components/NewProjectModal';
+import SetupWorkspaceModal from '../components/SetupWorkspaceModal';
 import AssistantFab from '../components/AssistantFab';
 import { useWorkspaceViewScope, useLeadershipCapabilities, deptMatches } from '../hooks/useWorkspaceScope';
 import WorkspaceScopeToggle from '../components/WorkspaceScopeToggle';
@@ -142,6 +143,7 @@ export default function Projects() {
   const [viewScope, setViewScope] = useWorkspaceViewScope();
   const { canBroadenScope, broadScopeTarget } = useLeadershipCapabilities();
   const [showNewModal, setShowNewModal] = useState(false);
+  const [pendingWorkspace, setPendingWorkspace] = useState(null); // { projectId, project }
   const [deptFilter, setDeptFilter] = useState('all');
 
   // Reset dept filter whenever the active user changes
@@ -303,8 +305,23 @@ export default function Projects() {
         <NewProjectModal
           members={members}
           onClose={() => setShowNewModal(false)}
-          onSuccess={() => {
+          onSuccess={(result) => {
             setShowNewModal(false);
+            queryClient.invalidateQueries({ queryKey: ['projects', currentUserId] });
+            if (result?.launchWorkspace && result.project) {
+              setPendingWorkspace({ projectId: result.projectId, project: result.project });
+            }
+          }}
+        />
+      )}
+      {pendingWorkspace && (
+        <SetupWorkspaceModal
+          projectId={pendingWorkspace.projectId}
+          project={pendingWorkspace.project}
+          onClose={() => setPendingWorkspace(null)}
+          onSuccess={() => {
+            setPendingWorkspace(null);
+            queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
             queryClient.invalidateQueries({ queryKey: ['projects', currentUserId] });
           }}
         />

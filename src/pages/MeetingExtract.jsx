@@ -259,6 +259,34 @@ export default function MeetingExtract() {
     }
     setCommitLoading(true);
     try {
+      // Apply accepted existing-task updates first (PATCH each node individually)
+      for (const upd of (payload.accepted_task_updates || [])) {
+        const changes = upd.changes || {};
+        const patchBody = {};
+        if (changes.status) patchBody.status = changes.status === 'done' ? 'resolved' : changes.status;
+        if (changes.description) patchBody.description = changes.description;
+        if (changes.priority) patchBody.priority = changes.priority;
+        if (Object.keys(patchBody).length > 0) {
+          await fetchAuthJSON(`${API}/tasks/${upd.node_id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ ...patchBody, user_id: actorUserId }),
+          }).catch(() => {});
+        }
+        // Add subtask as a new task linked to the parent
+        if (changes.new_subtask) {
+          const parent = (data?.tasks || []).find((n) => n.id === upd.node_id);
+          await fetchAuthJSON(`${API}/tasks`, {
+            method: 'POST',
+            body: JSON.stringify({
+              title: changes.new_subtask,
+              parent_node_id: upd.node_id,
+              project_id: parent?.project_id || null,
+              user_id: actorUserId,
+            }),
+          }).catch(() => {});
+        }
+      }
+
       const res = await apiPost('/meeting/commit', {
         approved_items: payload.approved_items,
         meeting_id: selectedMeeting || 'custom',
@@ -268,6 +296,7 @@ export default function MeetingExtract() {
         connections: payload.connections,
         attach_suggestions: payload.attach_suggestions,
         fingerprint: payload.fingerprint,
+        project_overrides: payload.project_overrides || {},
       });
       setCommitResult(res);
       setShowCommitModal(false);
@@ -609,6 +638,8 @@ export default function MeetingExtract() {
           projectName={projectName}
           existingNodes={existingNodes}
           fingerprint={result?.fingerprint}
+          existingTaskUpdates={result?.existing_task_updates || []}
+          projects={data?.projects || []}
           onConfirm={handleCommit}
           onCancel={() => setShowCommitModal(false)}
         />

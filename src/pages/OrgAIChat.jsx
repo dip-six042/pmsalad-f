@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Plus, FileText, ChevronRight, ArrowUpRight, Hand, Search, Trash2 } from 'lucide-react';
+import { Plus, FileText, ChevronRight, ArrowUpRight, Hand, Search, Trash2, X } from 'lucide-react';
 import { useWorkspaceData, apiPost } from '../data/useWorkspaceData';
 import { usePageState } from '../data/usePageState';
 import { TaskChip, AILabel } from '../components/SharedComponents';
@@ -135,6 +135,10 @@ export default function OrgAIChat() {
   const newSessionParam = new URLSearchParams(location.search).get('newSession');
   const prefillText = location.state?.prefill || null;
 
+  // Refs to prevent duplicate session creation across effect re-runs
+  const seededRef = useRef(false);
+  const handledNewSessionRef = useRef(null);
+
   const activeSession = sessions.find((s) => s.id === activeSessionId) || null;
   const messages = activeSession?.messages || [];
 
@@ -156,13 +160,35 @@ export default function OrgAIChat() {
     setTimeout(() => inputRef.current?.focus(), 100);
   }, [prefillText, selectedUser, setActiveSessionId]);
 
+  // ── Seed initial sessions once, when team data is available ──────────────────
   useEffect(() => {
     if (!data?.team_members?.length) return;
+    if (seededRef.current) return;
+    seededRef.current = true;
+
     if (storedSessions && storedSessions.length) {
-      setSessions(storedSessions);
+      // Restore persisted sessions; create a new one if FAB was clicked
+      if (newSessionParam && handledNewSessionRef.current !== newSessionParam) {
+        handledNewSessionRef.current = newSessionParam;
+        const newId = `sess_new_${newSessionParam}`;
+        // Guard against StrictMode double-invoke: only prepend if not already present
+        const already = storedSessions.some(s => s.id === newId);
+        if (!already) {
+          const newSession = { id: newId, user_id: selectedUser, title: 'New session', lastActive: Date.now(), messages: [] };
+          setSessions([newSession, ...storedSessions]);
+        } else {
+          setSessions(storedSessions);
+        }
+        setActiveSessionId(newId);
+      } else {
+        setSessions(storedSessions);
+        // Only reset active session if current one doesn't exist in stored sessions
+        if (!storedSessions.find(s => s.id === activeSessionId)) {
+          setActiveSessionId(storedSessions[0]?.id ?? null);
+        }
+      }
       return;
     }
-    if (sessions.length) return;
 
     const now = Date.now();
     const seedSessions = [
@@ -274,48 +300,45 @@ export default function OrgAIChat() {
       },
     ];
 
-    if (newSessionParam) {
+    if (newSessionParam && handledNewSessionRef.current !== newSessionParam) {
+      handledNewSessionRef.current = newSessionParam;
       const newId = `sess_new_${newSessionParam}`;
-      const newSession = {
-        id: newId,
-        user_id: selectedUser,
-        title: 'New session',
-        lastActive: now,
-        messages: [],
-      };
-      setSessions([newSession, ...seedSessions]);
+      const newSession = { id: newId, user_id: selectedUser, title: 'New session', lastActive: now, messages: [] };
+      // Guard against StrictMode double-invoke: only prepend if not already present
+      setSessions((prev) => {
+        const base = prev.length ? prev : seedSessions;
+        if (base.some(s => s.id === newId)) return base;
+        return [newSession, ...base];
+      });
       setActiveSessionId(newId);
     } else {
       setSessions(seedSessions);
       setActiveSessionId(seedSessions[0]?.id ?? null);
     }
-  }, [data?.team_members?.length, sessions.length, storedSessions, selectedUser, setActiveSessionId, newSessionParam]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.team_members?.length]); // intentionally minimal — seededRef prevents re-runs
 
+  // Persist sessions to localStorage whenever they change
   useEffect(() => {
-    setStoredSessions(sessions);
+    if (sessions.length > 0) setStoredSessions(sessions);
   }, [sessions, setStoredSessions]);
 
-  // If the user clicks the Assistant FAB again while inside Assistant,
-  // create a fresh empty session for that click.
+  // Handle FAB clicks after initial seed — each unique newSessionParam creates one session
   useEffect(() => {
     if (!newSessionParam) return;
-    if (!sessions.length) return; // handled by the seed effect above
+    if (!seededRef.current) return; // seed hasn't run yet — seed effect handles first session
+    if (handledNewSessionRef.current === newSessionParam) return; // already handled this param
+    handledNewSessionRef.current = newSessionParam;
 
     const newId = `sess_new_${newSessionParam}`;
-    if (sessions.some((s) => s.id === newId)) return;
-
-    const now = Date.now();
-    const newSession = {
-      id: newId,
-      user_id: selectedUser,
-      title: 'New session',
-      lastActive: now,
-      messages: [],
-    };
-
-    setSessions((prev) => [newSession, ...prev]);
+    const newSession = { id: newId, user_id: selectedUser, title: 'New session', lastActive: Date.now(), messages: [] };
+    setSessions((prev) => {
+      if (prev.some(s => s.id === newId)) return prev; // StrictMode guard
+      return [newSession, ...prev];
+    });
     setActiveSessionId(newId);
-  }, [newSessionParam, sessions.length, selectedUser, sessions, setActiveSessionId]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newSessionParam]); // only fire when the FAB param itself changes
 
   function deriveSessionTitle(q) {
     const s = String(q || '').trim().replace(/\s+/g, ' ');
@@ -550,7 +573,7 @@ export default function OrgAIChat() {
                     return (
                       <div
                         key={s.id}
-                        className={`group relative rounded-xl border flex items-start gap-3 transition-all ${
+                        className={`group relative rounded-xl border flex items-center transition-all ${
                           active
                             ? 'bg-dos-accent/10 border-dos-accent/30'
                             : 'bg-white/40 border-transparent hover:bg-dos-surface2 hover:border-dos-border'
@@ -559,24 +582,26 @@ export default function OrgAIChat() {
                         <button
                           type="button"
                           onClick={() => setActiveSessionId(s.id)}
-                          className="flex-1 text-left px-3 py-2.5 flex items-start gap-3 min-w-0"
+                          className="flex-1 text-left px-3 py-2.5 flex items-center gap-3 min-w-0"
                         >
-                          <div className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${active ? 'border-dos-accent/30 text-dos-accent bg-white' : 'border-dos-border bg-white'}`}>
-                            <FileText size={16} />
+                          <div className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${active ? 'border-dos-accent/30 text-dos-accent bg-white' : 'border-dos-border bg-white'}`}>
+                            <FileText size={14} />
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="text-xs font-semibold text-dos-text truncate">{s.title}</div>
                             <div className="text-[11px] text-dos-muted/90 mt-0.5 truncate">Last active: {new Date(s.lastActive).toLocaleString()}</div>
                           </div>
-                          <ChevronRight size={16} className={active ? 'text-dos-accent' : 'text-dos-muted/80'} />
+                          {/* Chevron fades out on hover to make room for the delete button */}
+                          <ChevronRight size={15} className={`shrink-0 transition-opacity group-hover:opacity-0 ${active ? 'text-dos-accent' : 'text-dos-muted/60'}`} />
                         </button>
+                        {/* Delete — replaces chevron on hover, perfectly centred in the same right slot */}
                         <button
                           type="button"
                           onClick={(e) => { e.stopPropagation(); deleteSession(s.id); }}
-                          className="absolute right-2 top-2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1.5 rounded-md text-dos-muted hover:text-dos-danger hover:bg-dos-danger/10 transition-all"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1.5 rounded-lg text-dos-muted hover:text-dos-danger hover:bg-dos-danger/10 transition-all"
                           title="Delete session"
                         >
-                          <Trash2 size={12} />
+                          <Trash2 size={13} />
                         </button>
                       </div>
                     );
@@ -630,9 +655,19 @@ export default function OrgAIChat() {
                       <div className="text-sm whitespace-pre-wrap">{msg.content}</div>
                     ) : (
                       <div className="space-y-3">
-                        {hasStructuredLayout(msg.content) ? (
+                        {/* Out-of-scope notice */}
+                        {msg.content?.out_of_scope && (
+                          <div className="flex items-start gap-2 rounded-lg border border-dos-muted/30 bg-dos-surface2 px-3 py-2.5 text-xs text-dos-muted">
+                            <span className="mt-0.5 shrink-0 text-[11px]">◎</span>
+                            <span>
+                              <span className="font-semibold text-dos-text">Outside Aurora's scope. </span>
+                              Aurora answers questions about your work — blockers, accountability, timelines, and decisions in your workspace. Try asking about a specific task, dependency, or project risk.
+                            </span>
+                          </div>
+                        )}
+                        {!msg.content?.out_of_scope && hasStructuredLayout(msg.content) ? (
                           <StructuredAssistantBody content={msg.content} renderAnswer={renderAnswer} />
-                        ) : (
+                        ) : !msg.content?.out_of_scope ? (
                           <>
                             <div className="text-sm leading-relaxed whitespace-pre-wrap">
                               {renderAnswer(msg.content?.answer)}
@@ -645,7 +680,7 @@ export default function OrgAIChat() {
                               </div>
                             )}
                           </>
-                        )}
+                        ) : null}
 
                         {msg.content?.suggested_action && (
                           <div className="rounded-xl border border-dos-accent/25 bg-dos-accent/10 px-4 py-3 text-xs">

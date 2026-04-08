@@ -136,8 +136,24 @@ function EmptySlate({ message }) {
 }
 
 // ── My Tasks ───────────────────────────────────────────────────────────────
-function MyQueue({ tasks, members, okrPlans, openDrawer, currentUserId }) {
-  const myTasks = tasks.filter((n) => n.owner_id === currentUserId && n.status !== 'resolved');
+function MyQueue({ tasks, members, okrPlans, openDrawer, currentUserId, allTasks }) {
+  const resolveAll = allTasks || tasks;
+
+  // Build set of my task IDs that another user's task depends on (those belong in "Others Depend on Me")
+  const blockedByMe = useMemo(() => {
+    const set = new Set();
+    resolveAll.forEach((n) => {
+      if (n.owner_id === currentUserId) return; // skip my own nodes
+      (n.depends_on || []).forEach((id) => set.add(id));
+    });
+    return set;
+  }, [resolveAll, currentUserId]);
+
+  const myTasks = tasks.filter((n) =>
+    n.owner_id === currentUserId &&
+    n.status !== 'resolved' &&
+    !blockedByMe.has(n.id)  // exclude tasks I own that are blocking someone else
+  );
 
   // Find which KR a task is linked to
   function findKR(nodeId) {
@@ -445,29 +461,48 @@ function ProjectPortfolio({ projects, tasks, members }) {
 // ── Others Waiting on Me ───────────────────────────────────────────────────
 function WaitingOnMe({ tasks, members, currentUserId, openDrawer, depSourceTasks }) {
   const resolveDeps = depSourceTasks || tasks;
-  const dependOnMe = useMemo(() => tasks.filter((n) =>
-    (n.depends_on || []).some((depId) => {
-      const dep = resolveDeps.find((x) => x.id === depId);
-      return dep?.owner_id === currentUserId;
-    })
-  ), [tasks, resolveDeps, currentUserId]);
 
-  if (!dependOnMe.length) return <EmptySlate message="No upstream work waiting on you right now" />;
+  // Build: for each of MY tasks that someone else depends on, collect who is waiting.
+  // Key = my blocking task; value = list of downstream tasks (for View button + waiter name).
+  const blockingMap = useMemo(() => {
+    const map = new Map(); // myTaskId → { myTask, waiters: [{ downstreamTask, owner }] }
+    tasks.forEach((n) => {
+      if (n.owner_id === currentUserId) return; // skip my own tasks
+      (n.depends_on || []).forEach((depId) => {
+        const myTask = resolveDeps.find((x) => x.id === depId && x.owner_id === currentUserId);
+        if (!myTask) return;
+        if (!map.has(myTask.id)) map.set(myTask.id, { myTask, waiters: [] });
+        const owner = members.find((m) => m.id === n.owner_id);
+        map.get(myTask.id).waiters.push({ downstreamTask: n, owner });
+      });
+    });
+    return map;
+  }, [tasks, resolveDeps, currentUserId, members]);
+
+  if (!blockingMap.size) return <EmptySlate message="No upstream work waiting on you right now" />;
+
+  const entries = [...blockingMap.values()].slice(0, 4);
 
   return (
     <div className="space-y-2">
-      {dependOnMe.slice(0, 4).map((n) => {
-        const owner = members.find((m) => m.id === n.owner_id);
+      {entries.map(({ myTask, waiters }) => {
+        const firstWaiter = waiters[0];
+        const extraCount = waiters.length - 1;
+        const waiterLabel = firstWaiter?.owner?.name
+          ? extraCount > 0
+            ? `${firstWaiter.owner.name} +${extraCount} waiting`
+            : `${firstWaiter.owner.name} is waiting`
+          : 'Team is waiting';
         return (
-          <div key={n.id} className="flex items-center gap-3 p-3 rounded-xl border border-dos-border">
+          <div key={myTask.id} className="flex items-center gap-3 p-3 rounded-xl border border-dos-border">
             <div className="shrink-0 w-7 h-7 rounded-full bg-dos-surface2 border border-dos-border flex items-center justify-center">
               <Users size={14} className="text-dos-muted" />
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-medium text-dos-text truncate">{n.title}</p>
-              <p className="text-[10px] text-dos-muted">{owner?.name || 'Team'} is waiting</p>
+              <p className="text-xs font-medium text-dos-text truncate">{myTask.title}</p>
+              <p className="text-[10px] text-dos-muted">{waiterLabel}</p>
             </div>
-            <button type="button" onClick={() => openDrawer(n.id)}
+            <button type="button" onClick={() => openDrawer(firstWaiter?.downstreamTask?.id || myTask.id)}
               className="text-xs text-dos-accent hover:underline shrink-0">View</button>
           </div>
         );
@@ -1006,7 +1041,7 @@ export default function Home() {
             {/* My Tasks — all roles */}
             <SectionCard title="My Tasks" action="See all" actionPath="/execution/tasks">
               <MyQueue tasks={scopedTasks} members={members} okrPlans={okrPlans}
-                openDrawer={openDrawer} currentUserId={currentUserId} />
+                openDrawer={openDrawer} currentUserId={currentUserId} allTasks={tasks} />
             </SectionCard>
 
             {/* Others Waiting on Me — all roles */}

@@ -68,14 +68,27 @@ function daysFromNow(node) {
   return Math.ceil((new Date(node.due_date) - TODAY) / (1000 * 60 * 60 * 24));
 }
 
-// ── STATUS CHANGE POPOVER ─────────────────────────────────────────────────────
-const STATUSES = [
-  { key: 'pending',          label: 'Open',             color: 'text-dos-muted' },
-  { key: 'in_progress',      label: 'In Progress',      color: 'text-dos-blue' },
-  { key: 'blocked',          label: 'Blocked',           color: 'text-dos-danger' },
-  { key: 'resolved',         label: 'Done',              color: 'text-dos-success' },
-  { key: 'pending_approval', label: 'Pending Approval',  color: 'text-dos-warning' },
+// ── WORKFLOW COLUMNS — mirrors Kanban board columns ───────────────────────────
+const WORKFLOW_COLUMNS = [
+  { id: 'todo',                 label: 'To Do',            color: '#6B7280' },
+  { id: 'in_progress',         label: 'In Progress',       color: '#3B82F6' },
+  { id: 'blocked',             label: 'Blocked',           color: '#EF4444' },
+  { id: 'code_review',         label: 'Code Review',       color: '#8B5CF6' },
+  { id: 'ready_for_qa',        label: 'Ready for QA',      color: '#14B8A6' },
+  { id: 'ready_for_deployment',label: 'Ready for Deploy',  color: '#F59E0B' },
+  { id: 'done',                label: 'Done',              color: '#22C55E' },
 ];
+
+// Frontend fallback: map core status → workflow_status when node has no workflow_status
+const CORE_TO_WF = {
+  pending:          'todo',
+  in_progress:      'in_progress',
+  blocked:          'blocked',
+  resolved:         'done',
+  approved:         'done',
+  rejected:         'done',
+  pending_approval: 'ready_for_qa',
+};
 
 function StatusPopover({ current, onSelect, onClose }) {
   const ref = useRef(null);
@@ -102,7 +115,7 @@ function StatusPopover({ current, onSelect, onClose }) {
       <div className="flex gap-1.5">
         <button onClick={() => onSelect('blocked', blockingReason)}
           className="flex-1 text-xs bg-dos-danger/20 text-dos-danger border border-dos-danger/30 rounded-lg py-1.5 hover:bg-dos-danger/30 transition-colors">
-          Mark Blocked
+          Set Blocked
         </button>
         <button onClick={() => setStep('pick')}
           className="px-3 text-xs bg-dos-surface2 border border-dos-border text-dos-muted rounded-lg py-1.5 hover:text-dos-text transition-colors">
@@ -114,11 +127,11 @@ function StatusPopover({ current, onSelect, onClose }) {
 
   if (step === 'confirm_resolve') return (
     <div ref={ref} className="absolute top-full right-0 mt-1 w-56 bg-dos-surface border border-dos-success/30 rounded-xl shadow-xl z-50 p-3 space-y-2">
-      <div className="text-xs font-medium text-dos-success">Mark this as resolved?</div>
+      <div className="text-xs font-medium text-dos-success">Mark this task as done?</div>
       <div className="flex gap-1.5">
-        <button onClick={() => onSelect('resolved')}
+        <button onClick={() => onSelect('done')}
           className="flex-1 text-xs bg-dos-success/20 text-dos-success border border-dos-success/30 rounded-lg py-1.5 hover:bg-dos-success/30 transition-colors">
-          Yes, resolved
+          Yes, done
         </button>
         <button onClick={onClose}
           className="flex-1 text-xs bg-dos-surface2 border border-dos-border text-dos-muted rounded-lg py-1.5 hover:text-dos-text transition-colors">
@@ -129,19 +142,21 @@ function StatusPopover({ current, onSelect, onClose }) {
   );
 
   return (
-    <div ref={ref} className="absolute top-full right-0 mt-1 w-44 bg-dos-surface border border-dos-border rounded-xl shadow-xl z-50 py-1 overflow-hidden">
-      {STATUSES.map(s => (
-        <button key={s.key}
+    <div ref={ref} className="absolute top-full right-0 mt-1 w-48 bg-dos-surface border border-dos-border rounded-xl shadow-xl z-50 py-1 overflow-hidden">
+      {WORKFLOW_COLUMNS.map(col => (
+        <button key={col.id}
           onClick={() => {
-            if (s.key === 'blocked') { setStep('blocker'); return; }
-            if (s.key === 'resolved') { setStep('confirm_resolve'); return; }
-            onSelect(s.key);
+            if (col.id === 'blocked') { setStep('blocker'); return; }
+            if (col.id === 'done') { setStep('confirm_resolve'); return; }
+            onSelect(col.id);
           }}
-          className={`w-full text-left px-3 py-2 text-xs hover:bg-dos-surface2 transition-colors ${
-            s.key === current ? 'font-semibold ' + s.color : 'text-dos-muted'
-          }`}
+          className="w-full text-left px-3 py-2 text-xs hover:bg-dos-surface2 transition-colors flex items-center gap-2"
         >
-          {s.key === current && '✓ '}{s.label}
+          <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: col.color }} />
+          <span style={{ color: col.id === current ? col.color : undefined }}
+            className={col.id === current ? 'font-semibold' : 'text-dos-muted'}>
+            {col.id === current && '✓ '}{col.label}
+          </span>
         </button>
       ))}
     </div>
@@ -156,19 +171,12 @@ const TYPE_COLORS = {
   personal:      { label: 'Personal', color: 'text-violet-400',     bg: 'bg-violet-500/10',    border: 'border-violet-500/20' },
 };
 
-const STATUS_CFG = {
-  blocked:     { color: 'text-dos-danger',  bg: 'bg-dos-danger/10',  border: 'border-dos-danger/30',  label: 'Blocked' },
-  in_progress: { color: 'text-dos-blue',    bg: 'bg-dos-blue/10',    border: 'border-dos-blue/30',    label: 'In Progress' },
-  resolved:         { color: 'text-dos-success', bg: 'bg-dos-success/10',  border: 'border-dos-success/30',  label: 'Done' },
-  pending_approval: { color: 'text-dos-warning', bg: 'bg-dos-warning/10',  border: 'border-dos-warning/30',  label: 'Pending Approval' },
-  pending:     { color: 'text-dos-muted',   bg: 'bg-dos-muted/10',   border: 'border-dos-muted/30',   label: 'Open' },
-};
 
 // ── URGENCY INDICATOR ─────────────────────────────────────────────────────────
 function UrgencyChip({ node }) {
   const days = daysFromNow(node);
   if (node.status === 'blocked') {
-    return null; // STATUS_CFG already shows the red Blocked badge at the card footer
+    return null; // workflow badge already shows red Blocked indicator
   }
   if (days !== null && days < 0) {
     return (
@@ -197,10 +205,9 @@ function UrgencyChip({ node }) {
 // ── REGULAR TASK CARD ─────────────────────────────────────────────────────────
 function TaskCard({ node, members, onOpen, onStatusChange, allNodes, okrLink, getNodeProjectId, useDependOnMeIcon = false }) {
   const navigate = useNavigate();
-  const [statusOpen, setStatusOpen] = useState(false);
-  const statusRef = useRef(null);
   const typeCfg = TYPE_COLORS[node.task_origin === 'personal' ? 'personal' : node.type] || TYPE_COLORS.internal;
-  const statusCfg = STATUS_CFG[node.status] || STATUS_CFG.pending;
+  const effectiveWf = node.workflow_status || CORE_TO_WF[node.status] || 'todo';
+  const wfCfg = WORKFLOW_COLUMNS.find((c) => c.id === effectiveWf) || WORKFLOW_COLUMNS[0];
   const owner = members.find(m => m.id === node.owner_id);
   const days = daysFromNow(node);
   const priorityCfg = PRIORITY_CONFIG[node.priority] || null;
@@ -282,22 +289,13 @@ function TaskCard({ node, members, onOpen, onStatusChange, allNodes, okrLink, ge
           </span>
         )}
         <div className="flex-1" />
-        <div className="relative shrink-0" ref={statusRef}>
-          <button
-            type="button"
-            onClick={e => { e.stopPropagation(); setStatusOpen(v => !v); }}
-            className={`text-[10px] font-medium px-2 py-0.5 rounded-md border transition-all hover:brightness-110 ${statusCfg.color} ${statusCfg.bg} ${statusCfg.border}`}
-          >
-            {statusCfg.label}
-          </button>
-          {statusOpen && (
-            <StatusPopover
-              current={node.status}
-              onSelect={(s, reason) => { onStatusChange(node.id, s, reason); setStatusOpen(false); }}
-              onClose={() => setStatusOpen(false)}
-            />
-          )}
-        </div>
+        <span
+          style={{ background: `${wfCfg.color}1a`, color: wfCfg.color, border: `1px solid ${wfCfg.color}40` }}
+          className="text-[10px] font-medium px-2 py-0.5 rounded-md flex items-center gap-1 shrink-0"
+        >
+          <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: wfCfg.color }} />
+          {wfCfg.label}
+        </span>
         {getNodeProjectId && (
           <button
             onClick={() => {
@@ -808,18 +806,22 @@ export default function MyTasks() {
     queryClient.invalidateQueries({ queryKey: ['projects'] });
   }
 
-  async function handleStatusChange(nodeId, newStatus, blockingReason) {
+  async function handleStatusChange(nodeId, newWfStatus, blockingReason) {
+    // newWfStatus is a workflow_status ID (e.g. 'todo', 'in_progress', 'done')
+    // If user lacks approve permission, redirect 'done' → 'ready_for_qa' (pending_approval)
+    const effectiveWfStatus = !canApprove && newWfStatus === 'done' ? 'ready_for_qa' : newWfStatus;
+
     const isPersonal = personalTasks.some((n) => n.id === nodeId);
     if (isPersonal) {
-      const effective =
-        !canApprove && newStatus === 'resolved' ? 'pending_approval' : newStatus;
+      const WF_TO_CORE_FE = { todo: 'pending', in_progress: 'in_progress', blocked: 'blocked', code_review: 'in_progress', ready_for_qa: 'pending_approval', ready_for_deployment: 'pending_approval', done: 'resolved' };
       setPersonalTasks((prev) =>
         prev.map((n) =>
           n.id === nodeId
             ? {
                 ...n,
-                status: effective,
-                ...(newStatus === 'blocked' ? { blocking_reason: blockingReason || '' } : {}),
+                workflow_status: effectiveWfStatus,
+                status: WF_TO_CORE_FE[effectiveWfStatus] || 'pending',
+                ...(effectiveWfStatus === 'blocked' ? { blocking_reason: blockingReason || '' } : {}),
               }
             : n,
         ),
@@ -830,10 +832,8 @@ export default function MyTasks() {
     const serverNode = (data?.tasks || []).find((n) => n.id === nodeId);
     if (!serverNode) return;
 
-    const effectiveStatus =
-      !canApprove && newStatus === 'resolved' ? 'pending_approval' : newStatus;
-    const body = { status: effectiveStatus, user_id: currentUserId };
-    if (newStatus === 'blocked') body.blocking_reason = blockingReason || '';
+    const body = { workflow_status: effectiveWfStatus, user_id: currentUserId };
+    if (effectiveWfStatus === 'blocked') body.blocking_reason = blockingReason || '';
 
     try {
       await fetchAuthJSON(`${API}/tasks/${nodeId}`, {

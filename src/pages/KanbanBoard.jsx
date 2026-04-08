@@ -556,7 +556,9 @@ export default function KanbanBoard() {
   const selectedProjectId = searchParams.get('project_id') || null;
   const [selectedSprintId, setSelectedSprintId] = useState('all');
   const [draggedId, setDraggedId] = useState(null);
-  const [selectedNodeId, setSelectedNodeId] = useState(null);
+  const [selectedNodeId, setSelectedNodeId] = useState(
+    searchParams.get('task') || searchParams.get('node') || null
+  );
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createDefaultColumn, setCreateDefaultColumn] = useState('todo');
   const [dagSuggestion, setDagSuggestion] = useState(null); // { nodeId, suggestions }
@@ -651,13 +653,17 @@ export default function KanbanBoard() {
   const currentProject = allProjects.find((p) => String(p.id) === String(effectiveProjectId));
 
   // Workspace switch should feel like a hard refresh: reset project-specific local UI state.
+  // Don't clear a task that was deep-linked via URL params — the deeplink should take precedence.
   useEffect(() => {
     setSelectedSprintId('all');
-    setSelectedNodeId(null);
+    if (!searchParams.get('task') && !searchParams.get('node')) {
+      setSelectedNodeId(null);
+    }
     setFilterAssignee('');
     setFilterType('');
     setSearchQuery('');
     setShowFilters(false);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveProjectId]);
 
   const workspaceMeta = useMemo(() => {

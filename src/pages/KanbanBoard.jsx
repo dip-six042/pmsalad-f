@@ -19,7 +19,7 @@ import {
 import { useWorkspaceData, BOOTSTRAP_QUERY_KEY } from '../data/useWorkspaceData';
 import UserAvatar from '../components/UserAvatar';
 import { fetchAuthJSON, API } from '../lib/apiClient';
-import { NOTIFY_COLS, BlockedSuggestionModal, NotifyTransitionModal } from '../components/StatusModals';
+import { NOTIFY_COLS, COMPLETION_REVIEW_COLS, DONE_COLS, BlockedSuggestionModal, NotifyTransitionModal, CompletionReviewModal, DoneBlockedToast } from '../components/StatusModals';
 import { useApp } from '../context/AppContext';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
 import { WORKSPACE_ROLE, ORG_FULL_ACCESS_ROLES } from '../lib/workspaceRole';
@@ -570,6 +570,8 @@ export default function KanbanBoard() {
   const [pendingDrop, setPendingDrop] = useState(null); // { cardId, targetColId, card } while modal is open
   const [showBlockedModal, setShowBlockedModal] = useState(false);
   const [showNotifyModal, setShowNotifyModal] = useState(false);
+  const [showCompletionReviewModal, setShowCompletionReviewModal] = useState(false);
+  const [showDoneBlockedToast, setShowDoneBlockedToast] = useState(false);
   const [showMemberList, setShowMemberList] = useState(false);
 
   // Bootstrap data
@@ -728,6 +730,15 @@ export default function KanbanBoard() {
 
     setDraggedId(null);
 
+    // Done-equivalent columns → owner-only; block contributors with a toast
+    if (DONE_COLS.has(targetColumnId)) {
+      if (!isWorkspaceOwner) {
+        setShowDoneBlockedToast(true);
+        setTimeout(() => setShowDoneBlockedToast(false), 4000);
+        return;
+      }
+    }
+
     // Blocked column → show dependency suggestion modal
     if (targetColumnId === 'blocked') {
       setPendingDrop({ cardId: draggedId, targetColId: targetColumnId, card });
@@ -735,7 +746,14 @@ export default function KanbanBoard() {
       return;
     }
 
-    // Late-stage transitions → show notification modal
+    // Final pre-done columns → show completion review modal (not notify modal)
+    if (COMPLETION_REVIEW_COLS.has(targetColumnId)) {
+      setPendingDrop({ cardId: draggedId, targetColId: targetColumnId, card });
+      setShowCompletionReviewModal(true);
+      return;
+    }
+
+    // Mid-stage transitions → show notification modal (code review, ready for QA)
     if (NOTIFY_COLS[targetColumnId]) {
       setPendingDrop({ cardId: draggedId, targetColId: targetColumnId, card });
       setShowNotifyModal(true);
@@ -1141,6 +1159,7 @@ export default function KanbanBoard() {
           nodeId={selectedNodeId}
           members={members}
           currentUserId={currentUserId}
+          isWorkspaceOwner={isWorkspaceOwner}
           onClose={() => setSelectedNodeId(null)}
         />
       )}
@@ -1202,6 +1221,28 @@ export default function KanbanBoard() {
             setPendingDrop(null);
           }}
         />
+      )}
+
+      {/* Final pre-done → completion review submission */}
+      {showCompletionReviewModal && pendingDrop && (
+        <CompletionReviewModal
+          columnLabel={pendingDrop.targetColId.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
+          cardTitle={pendingDrop.card.title}
+          onCancel={() => {
+            setShowCompletionReviewModal(false);
+            setPendingDrop(null);
+          }}
+          onConfirm={() => {
+            setShowCompletionReviewModal(false);
+            commitDrop(pendingDrop.cardId, pendingDrop.targetColId);
+            setPendingDrop(null);
+          }}
+        />
+      )}
+
+      {/* Done column blocked for contributors */}
+      {showDoneBlockedToast && (
+        <DoneBlockedToast onClose={() => setShowDoneBlockedToast(false)} />
       )}
     </div>
   );

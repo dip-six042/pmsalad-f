@@ -47,11 +47,12 @@ const TEMPLATE_COLUMNS = {
     { id: 'published',     label: 'Published',      color: '#22C55E', is_blocker: false },
   ],
   operations: [
-    { id: 'submitted',    label: 'Submitted',    color: '#6B7280', is_blocker: false },
-    { id: 'in_review',    label: 'In Review',    color: '#3B82F6', is_blocker: false },
-    { id: 'pending_info', label: 'Pending Info', color: '#EF4444', is_blocker: true  },
-    { id: 'approved',     label: 'Approved',     color: '#22C55E', is_blocker: false },
-    { id: 'rejected',     label: 'Rejected',     color: '#EF4444', is_blocker: false },
+    { id: 'submitted',       label: 'Submitted',        color: '#6B7280', is_blocker: false },
+    { id: 'in_review',       label: 'In Review',        color: '#3B82F6', is_blocker: false },
+    { id: 'pending_info',    label: 'Pending Info',     color: '#EF4444', is_blocker: true  },
+    { id: 'pending_sign_off',label: 'Pending Sign-off', color: '#F59E0B', is_blocker: false },
+    { id: 'approved',        label: 'Approved',         color: '#22C55E', is_blocker: false },
+    { id: 'rejected',        label: 'Rejected',         color: '#EF4444', is_blocker: false },
   ],
   data_ml: [
     { id: 'backlog',     label: 'Backlog',      color: '#6B7280', is_blocker: false },
@@ -62,10 +63,11 @@ const TEMPLATE_COLUMNS = {
     { id: 'deployed',    label: 'Deployed',     color: '#22C55E', is_blocker: false },
   ],
   general: [
-    { id: 'todo',        label: 'To Do',       color: '#6B7280', is_blocker: false },
-    { id: 'in_progress', label: 'In Progress', color: '#3B82F6', is_blocker: false },
-    { id: 'blocked',     label: 'Blocked',     color: '#EF4444', is_blocker: true  },
-    { id: 'done',        label: 'Done',        color: '#22C55E', is_blocker: false },
+    { id: 'todo',           label: 'To Do',          color: '#6B7280', is_blocker: false },
+    { id: 'in_progress',    label: 'In Progress',    color: '#3B82F6', is_blocker: false },
+    { id: 'blocked',        label: 'Blocked',        color: '#EF4444', is_blocker: true  },
+    { id: 'pending_review', label: 'Pending Review', color: '#F59E0B', is_blocker: false },
+    { id: 'done',           label: 'Done',           color: '#22C55E', is_blocker: false },
   ],
 };
 

@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
-import { Clock, CheckCircle, XCircle, ChevronDown, ChevronUp, FileText, RotateCcw, Filter } from 'lucide-react';
+import { useSearchParams, useNavigate } from 'react-router-dom';
+import { Clock, CheckCircle, XCircle, ChevronDown, ChevronUp, FileText, RotateCcw, Filter, ExternalLink } from 'lucide-react';
 import { useWorkspaceData, API } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
 import { useApp } from '../context/AppContext';
@@ -150,10 +150,11 @@ function StageProgress({ stage }) {
   );
 }
 
-function ApprovalCard({ node, members, currentUserId, workspaceRole, onDecision, expandFromNav }) {
+function ApprovalCard({ node, members, currentUserId, workspaceRole, onDecision, expandFromNav, getNodeProjectId }) {
   const [expanded, setExpanded] = useState(false);
   const [completionBusy, setCompletionBusy] = useState('');
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
 
   const isGateLike =
     node.type === 'approval_gate' || node.type === 'approval_need' || node.status === 'blocked';
@@ -180,14 +181,10 @@ function ApprovalCard({ node, members, currentUserId, workspaceRole, onDecision,
   const stageCfg = STAGE_CONFIG[stage] || STAGE_CONFIG.requested;
 
   const isCompletionReview = node.status === 'pending_approval';
-  const canActDeptCompletion =
-    workspaceRole === WORKSPACE_ROLE.HEAD_OF_DEPARTMENT ||
-    workspaceRole === WORKSPACE_ROLE.PROJECT_MANAGER ||
-    workspaceRole === WORKSPACE_ROLE.LEAD;
+  // Only workspace owners (and org-wide admins/CEO) can approve completion and mark Done
   const canActOnCompletion =
     isCompletionReview &&
-    (hasOrgWideScope(workspaceRole) ||
-      (canActDeptCompletion && deptMatches(currentMember?.department, requester?.department)));
+    (workspaceRole === WORKSPACE_ROLE.OWNER || hasOrgWideScope(workspaceRole));
   const employeeAwaitingHod =
     isCompletionReview && node.owner_id === currentUserId && !canActOnCompletion;
 
@@ -285,7 +282,7 @@ function ApprovalCard({ node, members, currentUserId, workspaceRole, onDecision,
   const completionStageLabel = canActOnCompletion
     ? 'Completion review'
     : employeeAwaitingHod
-      ? 'Awaiting department head'
+      ? 'Awaiting owner review'
       : 'Completion review';
   const completionStageColor = canActOnCompletion ? 'text-dos-warning' : employeeAwaitingHod ? 'text-dos-muted' : 'text-dos-warning';
 
@@ -339,7 +336,7 @@ function ApprovalCard({ node, members, currentUserId, workspaceRole, onDecision,
           {workflow && !completionOnly && <StageProgress stage={stage} />}
           {completionOnly && (
             <div className="text-[11px] text-dos-muted mb-2">
-              A team member marked this task done. Confirm completion or send it back to in progress.
+              A team member submitted this task for completion review. Review it, then approve (mark Done) or send it back.
             </div>
           )}
 
@@ -401,6 +398,20 @@ function ApprovalCard({ node, members, currentUserId, workspaceRole, onDecision,
           >
             <CheckCircle size={13} />
             {completionBusy === 'approve' ? 'Saving…' : 'Approve (mark done)'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const projectId = getNodeProjectId(node);
+              const path = projectId
+                ? `/execution/kanban?project_id=${projectId}&task=${node.id}`
+                : `/execution/kanban?task=${node.id}`;
+              navigate(path);
+            }}
+            className="text-xs px-3 py-2 rounded-lg bg-dos-surface2 border border-dos-border text-dos-text font-medium hover:border-dos-accent/50 transition-all flex items-center gap-1.5"
+          >
+            <ExternalLink size={13} />
+            Review →
           </button>
           <button
             type="button"
@@ -730,6 +741,7 @@ export default function Approvals() {
                 workspaceRole={workspaceRole}
                 onDecision={refetch}
                 expandFromNav={focusNodeId === node.id}
+                getNodeProjectId={getNodeProjectId}
               />
             ))}
           </div>

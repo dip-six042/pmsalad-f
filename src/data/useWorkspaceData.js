@@ -17,7 +17,7 @@ export function useBootstrapData() {
   return useQuery({
     queryKey: [BOOTSTRAP_QUERY_KEY, slug, token?.slice(-8), currentUserId],
     queryFn: () => fetchAuthJSON(`${API}/data${currentUserId ? `?user_id=${currentUserId}` : ''}`),
-    staleTime: 30_000,
+    staleTime: 120_000,
     enabled: !!token,
   });
 }

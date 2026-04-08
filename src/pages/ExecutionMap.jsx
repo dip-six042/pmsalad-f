@@ -2148,9 +2148,16 @@ function MapLoading() {
   const canvasBg = cssVar('--dos-canvas-bg') || '#0B0E14';
   return (
     <div className="flex-1 flex items-center justify-center" style={{ background: canvasBg }}>
-      <div className="text-center space-y-3">
-        <div className="w-8 h-8 border-2 border-dos-accent/30 border-t-dos-accent rounded-full animate-spin mx-auto" />
-        <div className="text-xs text-dos-muted">Loading project graph…</div>
+      <div className="w-full max-w-5xl px-6">
+        <div className="rounded-xl border border-dos-border bg-dos-surface/70 p-5 animate-pulse">
+          <div className="h-5 w-48 rounded bg-dos-surface2 mb-4" />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
+            <div className="h-10 rounded bg-dos-surface2" />
+            <div className="h-10 rounded bg-dos-surface2" />
+            <div className="h-10 rounded bg-dos-surface2" />
+          </div>
+          <div className="h-[360px] rounded-lg bg-dos-surface2 border border-dos-border" />
+        </div>
       </div>
     </div>
   );
@@ -2161,19 +2168,20 @@ export default function ExecutionMap() {
   const { selectedProjectId, setSelectedProjectId } = useApp();
   const { data } = useWorkspaceData();
   const location = useLocation();
-  const params = new URLSearchParams(location.search);
-  const fromWorkspace = params.get('from') === 'workspace';
+  const fromWorkspace = new URLSearchParams(location.search).get('from') === 'workspace';
 
   // If ?project_id= is provided (e.g. from "View in graph" button), pre-select that project
   useEffect(() => {
+    const params = new URLSearchParams(location.search);
     const pid = params.get('project_id');
     if (pid) setSelectedProjectId(pid);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [location.search, setSelectedProjectId]);
 
   useEffect(() => {
     if (!data?.projects?.length) return;
+    const params = new URLSearchParams(location.search);
     const allProjects = data.projects;
-    const selected = allProjects.find((p) => p.id === selectedProjectId);
+    const selected = allProjects.find((p) => String(p.id) === String(selectedProjectId));
     if (!selected) {
       setSelectedProjectId(allProjects[0].id);
       return;
@@ -2183,7 +2191,7 @@ export default function ExecutionMap() {
       const next = allProjects.find((p) => p.has_workspace) || allProjects[0];
       setSelectedProjectId(next.id);
     }
-  }, [data?.projects, selectedProjectId, setSelectedProjectId, params]);
+  }, [data?.projects, selectedProjectId, setSelectedProjectId, location.search]);
 
   // Key forces a full ReactFlow remount when:
   // 1. Data first loads (prevents fitView on empty canvas)

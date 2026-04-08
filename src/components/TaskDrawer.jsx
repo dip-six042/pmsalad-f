@@ -662,10 +662,18 @@ export default function TaskDrawer() {
   const [escalationPrefill, setEscalationPrefill] = useState(null);
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [optimisticStatusByTask, setOptimisticStatusByTask] = useState({});
+  const [statusUpdateError, setStatusUpdateError] = useState('');
   const [showWikiModal, setShowWikiModal] = useState(false);
   const statusMenuRef = useRef(null);
 
-  const node = drawerTaskId ? (data?.tasks || []).find((n) => n.id === drawerTaskId) : null;
+  const rawNode = drawerTaskId ? (data?.tasks || []).find((n) => n.id === drawerTaskId) : null;
+  const node = rawNode
+    ? {
+        ...rawNode,
+        status: optimisticStatusByTask[rawNode.id] ?? rawNode.status,
+      }
+    : null;
   const allNodes = data?.tasks || [];
   const members = data?.team_members || [];
   const meetings = data?.meetings || [];
@@ -826,18 +834,32 @@ export default function TaskDrawer() {
   async function handleStatusChange(newStatus) {
     if (!node || updatingStatus || newStatus === node.status) return;
     if (!(node.owner_id === currentUserId || isWorkspaceOwner)) return;
+    const previousStatus = rawNode?.status ?? node.status;
     // Employees marking done → requires dept-head approval first
     const effectiveStatus = (!canApprove && newStatus === 'resolved') ? 'pending_approval' : newStatus;
     setStatusMenuOpen(false);
+    setStatusUpdateError('');
+    setOptimisticStatusByTask((prev) => ({ ...prev, [node.id]: effectiveStatus }));
     setUpdatingStatus(true);
     try {
       await fetchAuthJSON(`${API}/tasks/${node.id}`, {
         method: 'PATCH',
         body: JSON.stringify({ status: effectiveStatus, user_id: currentUserId }),
       });
-      await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
+      queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] })
+        .finally(() => {
+          setOptimisticStatusByTask((prev) => {
+            const next = { ...prev };
+            delete next[node.id];
+            return next;
+          });
+        });
       closeDrawer();
       navigate('/execution/map');
+    } catch {
+      setOptimisticStatusByTask((prev) => ({ ...prev, [node.id]: previousStatus }));
+      setStatusUpdateError('Could not update status. Reverted.');
+      window.setTimeout(() => setStatusUpdateError(''), 2500);
     } finally {
       setUpdatingStatus(false);
     }
@@ -995,7 +1017,10 @@ export default function TaskDrawer() {
                         return <><Icon size={11} className={cfg.color} /><span>{updatingStatus ? 'Updating…' : cfg.label}</span></>;
                       })()}
                     </span>
-                    <ChevronDown size={12} className="text-dos-muted" />
+                    <span className="flex items-center gap-1.5">
+                      {updatingStatus && <span className="text-[10px] text-dos-muted">Syncing…</span>}
+                      <ChevronDown size={12} className="text-dos-muted" />
+                    </span>
                   </button>
                   {statusMenuOpen && (
                     <div className="absolute bottom-full mb-1 left-0 right-0 bg-dos-surface border border-dos-border rounded-lg shadow-xl overflow-hidden z-10">
@@ -1022,6 +1047,9 @@ export default function TaskDrawer() {
                 </>
               )}
             </div>
+            {statusUpdateError && (
+              <div className="text-[10px] text-dos-danger px-1">{statusUpdateError}</div>
+            )}
 
             {/* Action buttons */}
             <div className="flex gap-2">

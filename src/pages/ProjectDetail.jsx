@@ -421,6 +421,20 @@ export default function ProjectDetail() {
 
   const members = appData?.team_members || [];
 
+  if (!appData) {
+    return (
+      <div className="p-6 lg:p-8 w-full min-w-0">
+        <div className="animate-pulse space-y-4">
+          <div className="h-6 bg-dos-surface2 rounded w-1/3" />
+          <div className="h-4 bg-dos-surface2 rounded w-1/2" />
+          <div className="grid grid-cols-3 gap-4 mt-6">
+            {[1, 2, 3].map((i) => <div key={i} className="h-24 bg-dos-surface2 rounded-xl" />)}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (isLoading) {
     return (
       <div className="p-6 lg:p-8 w-full min-w-0">

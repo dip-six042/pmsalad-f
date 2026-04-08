@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   LayoutDashboard, Map, CheckSquare, Layout, Users, TrendingUp, Target, Shield,
   ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen,
@@ -15,8 +16,10 @@ import {
 } from '../lib/workspaceRole';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
 import { useWorkspaceData } from '../data/useWorkspaceData';
-import { clearSession } from '../lib/apiClient';
+import { BOOTSTRAP_QUERY_KEY } from '../data/useWorkspaceData';
+import { clearSession, fetchAuthJSON, API, notifyAuthUserUpdated } from '../lib/apiClient';
 import UserAvatar from './UserAvatar';
+import { persistBrandingLocal } from '../lib/branding';
 
 const ALL = ALL_WORKSPACE_ROLES;
 
@@ -265,8 +268,13 @@ export default function Sidebar() {
   const { sidebarCollapsed, setSidebarCollapsed, currentUserId } = useApp();
   const { workspaceRole, workspaceRoleLabel } = useWorkspacePersona();
   const { data } = useWorkspaceData();
+  const queryClient = useQueryClient();
+  const logoInputRef = useRef(null);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [logoFeedback, setLogoFeedback] = useState(null);
   const companyName = data?.org?.name || 'Workspace';
   const companyLogoSrc = data?.org?.logo_url || null;
+  const canEditLogo = workspaceRole === 'Owner' || workspaceRole === 'ceo';
   const companyInitial = (companyName || 'W').trim().charAt(0).toUpperCase();
   const members = data?.team_members || [];
 
@@ -294,20 +302,106 @@ export default function Sidebar() {
     '/workflow/escalations': escalationsCount,
   };
 
+  async function handleLogoFileChange(e) {
+    const file = e.target.files?.[0];
+    if (!file || !canEditLogo || uploadingLogo) return;
+    if (!file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const logoDataUrl = typeof reader.result === 'string' ? reader.result : null;
+      if (!logoDataUrl) return;
+      setUploadingLogo(true);
+      try {
+        await fetchAuthJSON(`${API}/org/branding`, {
+          method: 'POST',
+          body: JSON.stringify({ logo_data_url: logoDataUrl }),
+        });
+        persistBrandingLocal({ logoDataUrl, displayName: companyName });
+        try {
+          const raw = localStorage.getItem('dos_user');
+          const parsed = raw ? JSON.parse(raw) : null;
+          if (parsed && typeof parsed === 'object') {
+            parsed.workspaceBrand = {
+              ...(parsed.workspaceBrand || {}),
+              name: companyName,
+              logo_url: logoDataUrl,
+            };
+            localStorage.setItem('dos_user', JSON.stringify(parsed));
+            notifyAuthUserUpdated();
+          }
+        } catch {
+          // non-blocking: local auth user cache might be unavailable
+        }
+        await queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+        setLogoFeedback({ type: 'success', message: 'Logo updated.' });
+      } catch {
+        setLogoFeedback({ type: 'error', message: 'Could not update logo. Try again.' });
+      } finally {
+        setUploadingLogo(false);
+        if (logoInputRef.current) logoInputRef.current.value = '';
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function handleLogoTriggerClick(e) {
+    if (canEditLogo && !uploadingLogo) return;
+    e.preventDefault();
+    if (!canEditLogo) {
+      setLogoFeedback({ type: 'error', message: 'Only workspace owner or CEO can change logo.' });
+      return;
+    }
+    if (uploadingLogo) {
+      setLogoFeedback({ type: 'error', message: 'Logo upload already in progress.' });
+    }
+  }
+
+  useEffect(() => {
+    if (!logoFeedback) return undefined;
+    const id = window.setTimeout(() => setLogoFeedback(null), 2800);
+    return () => window.clearTimeout(id);
+  }, [logoFeedback]);
+
   return (
     <nav className={`${sidebarCollapsed ? 'w-[3.75rem]' : 'w-64'} min-h-screen bg-dos-surface/95 border-r border-dos-border flex flex-col py-3.5 shrink-0 transition-all duration-200 backdrop-blur-sm`}>
+      <input
+        ref={logoInputRef}
+        id="workspace-logo-upload"
+        type="file"
+        accept="image/*"
+        className="sr-only"
+        onChange={handleLogoFileChange}
+      />
       {/* Logo — mint tile to match login */}
       <div className={`flex items-center ${sidebarCollapsed ? 'justify-center px-2' : 'gap-2 px-4'} mb-6`}>
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg">
+        <label
+          htmlFor="workspace-logo-upload"
+          onClick={handleLogoTriggerClick}
+          title={canEditLogo ? 'Change workspace logo' : undefined}
+          className={`flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg ${
+            canEditLogo ? 'hover:ring-2 hover:ring-dos-accent/45 transition-all' : ''
+          } ${uploadingLogo ? 'opacity-70' : ''} ${canEditLogo ? 'cursor-pointer' : 'cursor-not-allowed'}`}
+        >
           {companyLogoSrc ? (
             <img src={companyLogoSrc} alt="" className="h-full w-full object-contain" />
           ) : (
             <span className="text-lg font-bold text-dos-accent">{companyInitial}</span>
           )}
-        </div>
+        </label>
         {!sidebarCollapsed && (
           <div>
             <div className="text-lg font-semibold text-dos-text leading-tight truncate max-w-[170px]">{companyName}</div>
+            {canEditLogo && (
+              <div className={`text-[9px] ${
+                logoFeedback?.type === 'error'
+                  ? 'text-dos-danger'
+                  : logoFeedback?.type === 'success'
+                    ? 'text-dos-success'
+                    : 'text-dos-muted'
+              }`}>
+                {uploadingLogo ? 'Updating logo…' : (logoFeedback?.message || 'Click logo to change')}
+              </div>
+            )}
           </div>
         )}
       </div>

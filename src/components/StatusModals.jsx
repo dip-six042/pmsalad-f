@@ -5,11 +5,27 @@
 import React, { useState } from 'react';
 import { useTerminology } from '../hooks/useTerminology';
 
+// Columns that trigger the "notify teammates?" popup
 export const NOTIFY_COLS = {
-  ready_for_qa:         'Ready for QA',
-  ready_for_deployment: 'Ready to Deploy',
-  done:                 'Done',
+  code_review:  'Code Review',
+  ready_for_qa: 'Ready for QA',
 };
+
+// Pre-done columns: moving here submits task for completion review (owner-approval flow)
+export const COMPLETION_REVIEW_COLS = new Set([
+  'ready_for_deployment',
+  'negotiating',
+  'scheduled',
+  'in_review',
+  'peer_review',
+  'pending_review',      // general template
+  'pending_sign_off',    // operations template
+]);
+
+// Done-equivalent columns — owner-only
+export const DONE_COLS = new Set([
+  'done', 'closed_won', 'published', 'deployed', 'approved',
+]);
 
 // ── Notify Transition Modal ────────────────────────────────────────────────────
 export function NotifyTransitionModal({ columnLabel, cardTitle, members, defaultRecipients = [], onConfirm, onSkip, onCancel }) {
@@ -66,6 +82,50 @@ export function NotifyTransitionModal({ columnLabel, cardTitle, members, default
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+// ── Completion Review Modal ────────────────────────────────────────────────────
+// Shown when a contributor moves a card to the final pre-done stage.
+export function CompletionReviewModal({ columnLabel, cardTitle, onConfirm, onCancel }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onCancel} />
+      <div className="relative w-full max-w-sm bg-dos-surface border border-dos-border rounded-2xl shadow-2xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-dos-border">
+          <h3 className="text-sm font-semibold text-dos-text">Submit for completion review?</h3>
+          <p className="text-[11px] text-dos-muted mt-0.5">
+            <span className="text-dos-text font-medium">{cardTitle}</span> → <span className="text-dos-accent">{columnLabel}</span>
+          </p>
+        </div>
+        <div className="px-5 py-4 text-xs text-dos-muted leading-relaxed">
+          Moving this task here marks it as ready for completion review. The workspace owner will be notified and must approve it before it can be marked Done.
+        </div>
+        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-dos-border">
+          <button onClick={onCancel} className="px-3 py-1.5 text-xs text-dos-muted hover:text-dos-text transition-colors">
+            Cancel
+          </button>
+          <button
+            onClick={onConfirm}
+            className="px-4 py-1.5 bg-dos-accent text-white rounded-lg text-xs font-medium hover:bg-dos-accent/90 transition-colors"
+          >
+            Submit for review
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Done Blocked Toast ─────────────────────────────────────────────────────────
+// Inline message shown when a contributor tries to drag to the Done column.
+export function DoneBlockedToast({ onClose }) {
+  return (
+    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 bg-dos-surface border border-dos-border rounded-xl shadow-xl px-4 py-3 text-xs text-dos-text max-w-sm">
+      <span className="text-dos-danger text-base leading-none">⊘</span>
+      <span>Only the workspace owner can move tasks to <strong>Done</strong>. Use the final review stage to submit for approval.</span>
+      <button onClick={onClose} className="ml-1 shrink-0 text-dos-muted hover:text-dos-text">✕</button>
     </div>
   );
 }

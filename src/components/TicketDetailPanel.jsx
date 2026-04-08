@@ -12,7 +12,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { fetchAuthJSON, API } from '../lib/apiClient';
 import { BOOTSTRAP_QUERY_KEY, useWorkspaceData } from '../data/useWorkspaceData';
-import { NOTIFY_COLS, BlockedSuggestionModal, NotifyTransitionModal } from './StatusModals';
+import { NOTIFY_COLS, COMPLETION_REVIEW_COLS, DONE_COLS, BlockedSuggestionModal, NotifyTransitionModal, CompletionReviewModal } from './StatusModals';
 import { useTerminology } from '../hooks/useTerminology';
 import UserAvatar from './UserAvatar';
 import LinkedKeyResultsBlock from './LinkedKeyResultsBlock';
@@ -224,7 +224,7 @@ function SubtaskRow({ subtask, members, onToggle }) {
 }
 
 // ── Main panel ────────────────────────────────────────────────────────────────
-export default function TicketDetailPanel({ nodeId, members, onClose, currentUserId }) {
+export default function TicketDetailPanel({ nodeId, members, onClose, currentUserId, isWorkspaceOwner = false }) {
   const qc = useQueryClient();
   const { data: bootstrap } = useWorkspaceData();
   const okrPlans = bootstrap?.okr_plans || [];
@@ -249,6 +249,7 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
   const [pendingStatus, setPendingStatus] = useState(null); // status waiting for modal confirmation
   const [showBlockedModal, setShowBlockedModal] = useState(false);
   const [showNotifyModal, setShowNotifyModal] = useState(false);
+  const [showCompletionReviewModal, setShowCompletionReviewModal] = useState(false);
   const [attachments, setAttachments] = useState([]); // [{ name, size, dataUrl, uploadedAt }]
   const [lightboxIdx, setLightboxIdx] = useState(null); // index of image open in lightbox
   const [lightboxZoom, setLightboxZoom] = useState(1);
@@ -452,6 +453,15 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
       setShowBlockedModal(true);
       return;
     }
+    // Done-equivalent — owner-only, silently block for non-owners (option is hidden anyway)
+    if (DONE_COLS.has(ws) && !isWorkspaceOwner) return;
+    // Final pre-done → show completion review modal
+    if (COMPLETION_REVIEW_COLS.has(ws)) {
+      setPendingStatus(ws);
+      setShowCompletionReviewModal(true);
+      return;
+    }
+    // Notify teammates (code review, ready for QA)
     if (NOTIFY_COLS[ws]) {
       setPendingStatus(ws);
       setShowNotifyModal(true);
@@ -628,7 +638,7 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
                 </button>
                 {showStatusMenu && (
                   <div className="absolute top-full mt-1 left-0 z-50 bg-dos-surface border border-dos-border rounded-xl shadow-xl py-1 min-w-44">
-                    {WORKFLOW_COLUMNS.map((col) => (
+                    {WORKFLOW_COLUMNS.filter((col) => isWorkspaceOwner || !DONE_COLS.has(col.id)).map((col) => (
                       <button
                         key={col.id}
                         type="button"
@@ -640,6 +650,11 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
                         {node.workflow_status === col.id && <Check size={11} className="ml-auto text-dos-accent" />}
                       </button>
                     ))}
+                    {!isWorkspaceOwner && (
+                      <div className="px-3 py-2 text-[10px] text-dos-muted border-t border-dos-border/50 mt-1">
+                        Done requires workspace owner approval
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1249,7 +1264,7 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
       />
     )}
 
-    {/* Notify modal — triggered from status dropdown for QA / Deploy / Done */}
+    {/* Notify modal — triggered for Code Review / Ready for QA */}
     {showNotifyModal && (
       <NotifyTransitionModal
         columnLabel={NOTIFY_COLS[pendingStatus] || pendingStatus}
@@ -1262,9 +1277,23 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
           commitStatusChange(ws);
         }}
         onSkip={() => {
-          // User skipped notifications — still commit the status change
           const ws = pendingStatus;
           setShowNotifyModal(false);
+          setPendingStatus(null);
+          commitStatusChange(ws);
+        }}
+      />
+    )}
+
+    {/* Completion review modal — triggered for final pre-done stage */}
+    {showCompletionReviewModal && (
+      <CompletionReviewModal
+        columnLabel={(pendingStatus || '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
+        cardTitle={data?.node?.title || ''}
+        onCancel={() => { setShowCompletionReviewModal(false); setPendingStatus(null); }}
+        onConfirm={() => {
+          const ws = pendingStatus;
+          setShowCompletionReviewModal(false);
           setPendingStatus(null);
           commitStatusChange(ws);
         }}

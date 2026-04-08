@@ -74,6 +74,7 @@ function AppShell() {
             <Route path="/workflow/approvals" element={<Approvals />} />
             <Route path="/workflow/escalations" element={<EscalationRouter />} />
             <Route path="/people/org-chart" element={<OrgChart />} />
+            <Route path="/people/okr-impact" element={<OKRWeights />} />
             <Route path="/intelligence/assistant" element={<OrgAIChat />} />
             <Route path="/intelligence/insights" element={<InsightsNarratives />} />
             <Route path="/intelligence/okr" element={<OKRWeights />} />

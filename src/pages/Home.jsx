@@ -250,10 +250,10 @@ function OKRProgressWidget({ okrPlans, tasks, projects, currentUserId }) {
 
   return (
     <div className="rounded-xl border border-dos-border bg-dos-surface p-5 shadow-sm">
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between gap-3 mb-3">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <Target size={14} className="text-dos-accent" />
-          <h2 className="text-sm font-semibold text-dos-text truncate">{projectName}</h2>
+          <h2 className="text-sm font-semibold text-dos-text truncate min-w-0">{projectName}</h2>
         </div>
         <Link to="/execution/projects" className="text-xs text-dos-accent hover:underline flex items-center gap-1 shrink-0">
           View projects <ArrowRight size={11} />

@@ -103,7 +103,7 @@ function DependencyNode({ data, selected }) {
     try {
       const result = await fetchAuthJSON(`${API}/tasks/${data.id}/nudge`, {
         method: 'POST',
-        body: JSON.stringify({ from_user_id: currentUserId, test_mode: true }),
+        body: JSON.stringify({ from_user_id: currentUserId, context_task_id: null, test_mode: true }),
       });
       if (result.escalation_required) {
         setEscalationRequired(true);
@@ -432,7 +432,19 @@ function refineLayerOrderForCrossings(byLevel, childrenOf) {
 // ── Topological BFS layout (Kahn's algorithm) ─────────────────────────────────
 // skipRootEdgeIds: plain array of node IDs that should NOT get a root→node edge
 // collapseMeta: { [nodeId]: { isCollapsed, downstreamCount, hasChildren } }
-function computeDAGLayout(rawNodes, resolveOwnerFn, members, onOpen, onCollapse, savedPositions = {}, projectName = 'Project', skipRootEdgeIds = [], collapseMeta = {}, readOnly = false) {
+function computeDAGLayout(
+  rawNodes,
+  resolveOwnerFn,
+  members,
+  onOpen,
+  onCollapse,
+  savedPositions = {},
+  projectName = 'Project',
+  skipRootEdgeIds = [],
+  collapseMeta = {},
+  readOnly = false,
+  canMoveNodeFn = null
+) {
   if (!rawNodes.length) return { nodes: [], edges: [] };
 
   const skipSet = new Set(skipRootEdgeIds);
@@ -495,6 +507,7 @@ function computeDAGLayout(rawNodes, resolveOwnerFn, members, onOpen, onCollapse,
         id: n.id,
         type: 'dependency',
         position: sanitizePosition(savedPos, { x, y }),
+        draggable: !!canMoveNodeFn?.(n) && !readOnly,
         data: {
           id: n.id,
           label: n.title,
@@ -502,6 +515,7 @@ function computeDAGLayout(rawNodes, resolveOwnerFn, members, onOpen, onCollapse,
           nodeType: normalizeMapNodeType(n.type, n.canonical_type),
           phase: n.phase, owner: owner?.name || null, ownerId: n.owner_id || null,
           dueDate: n.due_date, onOpen,
+          canMove: !!canMoveNodeFn?.(n) && !readOnly,
           onCollapse, isCollapsed: meta.isCollapsed || false,
           downstreamCount: meta.downstreamCount || 0, hasChildren: meta.hasChildren || false,
         },
@@ -518,6 +532,7 @@ function computeDAGLayout(rawNodes, resolveOwnerFn, members, onOpen, onCollapse,
     id: ROOT_ID,
     type: 'dependency',
     position: { x: ROOT_X, y: rootY },
+    draggable: false,
     style: { zIndex: 2 },
     data: { id: ROOT_ID, label: projectName, nodeType: 'root', onOpen },
   });
@@ -1067,13 +1082,13 @@ function truncateProjectName(name, max = 22) {
 
 function ProjectSelector({ projects, selectedProjectId, setSelectedProjectId }) {
   if (projects.length === 0) return null;
-  const selected = projects.find((p) => p.id === selectedProjectId);
+  const selected = projects.find((p) => p.id === selectedProjectId) || projects[0];
   return (
     <div className="flex items-center gap-1.5">
       <span className="text-[10px] text-dos-muted hidden lg:block">Project:</span>
       <div className="relative">
         <select
-          value={selectedProjectId || ''}
+          value={selected?.id || ''}
           onChange={(e) => setSelectedProjectId(e.target.value)}
           className="text-xs font-medium bg-dos-surface2 border border-dos-border rounded-lg text-transparent pl-3 pr-6 py-1.5 min-w-[8rem] max-w-[14rem] cursor-pointer focus:outline-none focus:border-dos-accent appearance-none"
           title={selected?.name || ''}
@@ -1173,6 +1188,7 @@ function ExecutionMapInner() {
   // Role detection — combines persona + role_type field from team member data
   const { workspaceRole } = useWorkspacePersona();
   const { T: mapT, Ts: mapTs, TC: mapTC } = useTerminology();
+  const isWorkspaceOwner = workspaceRole === WORKSPACE_ROLE.OWNER;
   const isDeptHead = workspaceRole === WORKSPACE_ROLE.HEAD_OF_DEPARTMENT;
   const currentMember = members.find((m) => m.id === currentUserId);
 
@@ -1192,6 +1208,10 @@ function ExecutionMapInner() {
   // CEO is always read-only.
   // Team leads, PMs, and project owners are read-only when viewing team maps; can edit in personal map.
   const mapReadOnly = isCEO || ((isTeamLead || isPM || isProjectOwner) && mapMode === 'team');
+  const canMoveNode = useCallback((n) => {
+    if (!n) return false;
+    return isWorkspaceOwner || n.owner_id === currentUserId;
+  }, [isWorkspaceOwner, currentUserId]);
 
   // Reports: who this user can drill into in team mode
   // team_lead → direct reports; pm/project_owner → all members except self; ceo → nobody (dept-level only)
@@ -1479,7 +1499,19 @@ function ExecutionMapInner() {
       ...filteredRaw,
       ...localNodes.map((ln) => ({ id: ln.id, title: ln.title, type: ln.type, depends_on: ln.depends_on || [], status: 'in_progress' })),
     ];
-    const result = computeDAGLayout(combined, resolveOwner, members, openDrawer, handleToggleCollapse, currentPositions, projectName, skipRootIds, collapseMeta, mapReadOnly);
+    const result = computeDAGLayout(
+      combined,
+      resolveOwner,
+      members,
+      openDrawer,
+      handleToggleCollapse,
+      currentPositions,
+      projectName,
+      skipRootIds,
+      collapseMeta,
+      mapReadOnly,
+      canMoveNode
+    );
     result.edges = result.edges.map((e) =>
       e.type === 'insert'
         ? { ...e, data: { ...e.data, readOnly: mapReadOnly, onInsert: mapReadOnly ? undefined : handleInsertBetween, onDelete: mapReadOnly ? undefined : handleDeleteEdge } }
@@ -1494,12 +1526,13 @@ function ExecutionMapInner() {
     result.edges = normalizeEdges(result.nodes, [...result.edges, ...extra]);
     return result;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filteredRaw, localNodes, localEdges, resolveOwner, members, openDrawer, handleToggleCollapse, handleInsertBetween, handleDeleteEdge, currentPositions, projectName, skipRootIds, collapseMeta, mapReadOnly]);
+  }, [filteredRaw, localNodes, localEdges, resolveOwner, members, openDrawer, handleToggleCollapse, handleInsertBetween, handleDeleteEdge, currentPositions, projectName, skipRootIds, collapseMeta, mapReadOnly, canMoveNode]);
 
   // ── Initialize ReactFlow state from computed layout ───────────────────────
   // Component is key-mounted per project, so these initialize ONCE correctly.
   const [nodes, setNodes, onNodesChange] = useNodesState(layoutNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(layoutEdges);
+  const canDragAnyNode = useMemo(() => nodes.some((n) => !!n?.data?.canMove), [nodes]);
 
   // ── Sync when layout output changes: IDs, node data (status/title/owner), or edges ─
   // IDs-only was insufficient: edits from NodeDrawer (status, etc.) didn't update cards.
@@ -2058,8 +2091,11 @@ function ExecutionMapInner() {
           onEdgesChange={onEdgesChange}
           onConnect={mapReadOnly ? undefined : onConnect}
           onConnectEnd={mapReadOnly ? undefined : onConnectEnd}
-          onNodeDragStop={mapReadOnly ? undefined : (_, node) => saveNodePosition(node.id, { x: node.position.x, y: node.position.y })}
-          nodesDraggable={!mapReadOnly}
+          onNodeDragStop={(_, node) => {
+            if (!node?.data?.canMove) return;
+            saveNodePosition(node.id, { x: node.position.x, y: node.position.y });
+          }}
+          nodesDraggable={canDragAnyNode}
           nodesConnectable={!mapReadOnly}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
@@ -2133,6 +2169,21 @@ export default function ExecutionMap() {
     const pid = params.get('project_id');
     if (pid) setSelectedProjectId(pid);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!data?.projects?.length) return;
+    const allProjects = data.projects;
+    const selected = allProjects.find((p) => p.id === selectedProjectId);
+    if (!selected) {
+      setSelectedProjectId(allProjects[0].id);
+      return;
+    }
+    const noWorkspaceProject = !selected.has_workspace && selected.workspace_name == null;
+    if (noWorkspaceProject && params.get('from') === 'workspace') {
+      const next = allProjects.find((p) => p.has_workspace) || allProjects[0];
+      setSelectedProjectId(next.id);
+    }
+  }, [data?.projects, selectedProjectId, setSelectedProjectId, params]);
 
   // Key forces a full ReactFlow remount when:
   // 1. Data first loads (prevents fitView on empty canvas)

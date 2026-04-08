@@ -224,7 +224,7 @@ function CreateTicketModal({ projectId, defaultColumn, members, workspaceMembers
 }
 
 // ── Kanban Card ───────────────────────────────────────────────────────────────
-function KanbanCard({ card, onDragStart, onDragEnd, onClick, isDragging }) {
+function KanbanCard({ card, onDragStart, onDragEnd, onClick, isDragging, canDrag }) {
   const priority = PRIORITY_CONFIG[card.priority] || PRIORITY_CONFIG.medium;
   const TypeIcon = TICKET_TYPE_ICON[card.ticket_type] || TICKET_TYPE_ICON.task;
   const isOverdue = card.due_date && new Date(card.due_date) < new Date() && card.status !== 'resolved';
@@ -232,17 +232,17 @@ function KanbanCard({ card, onDragStart, onDragEnd, onClick, isDragging }) {
 
   return (
     <div
-      draggable
+      draggable={canDrag}
       onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; onDragStart(card.id); }}
       onDragEnd={onDragEnd}
       onClick={() => onClick(card.id)}
-      className={`group relative bg-white border rounded-xl px-3.5 py-3 cursor-grab active:cursor-grabbing transition-all select-none ${
+      className={`group relative bg-white border rounded-xl px-3.5 py-3 transition-all select-none ${
         isDragging
           ? 'opacity-40 scale-95 border-dos-border'
           : isBlocked
             ? 'border-dos-danger/30 hover:border-dos-danger/50 hover:-translate-y-px'
             : 'border-dos-border/60 hover:border-dos-accent/40 hover:-translate-y-px'
-      }`}
+      } ${canDrag ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`}
       style={{ boxShadow: isDragging ? 'none' : '0 1px 3px rgba(0,0,0,0.06)' }}
     >
       {/* Labels row */}
@@ -329,7 +329,7 @@ function KanbanCard({ card, onDragStart, onDragEnd, onClick, isDragging }) {
 }
 
 // ── Kanban Column ─────────────────────────────────────────────────────────────
-function KanbanColumn({ column, cards, onDrop, onDragOver, onCardDragStart, onCardDragEnd, draggedId, onCardClick, onCreateInColumn, isLast }) {
+function KanbanColumn({ column, cards, onDrop, onDragOver, onCardDragStart, onCardDragEnd, draggedId, onCardClick, onCreateInColumn, isLast, canMoveCard }) {
   const [isDragTarget, setIsDragTarget] = useState(false);
 
   function handleDragOver(e) {
@@ -386,6 +386,7 @@ function KanbanColumn({ column, cards, onDrop, onDragOver, onCardDragStart, onCa
             onDragEnd={onCardDragEnd}
             onClick={onCardClick}
             isDragging={draggedId === card.id}
+            canDrag={canMoveCard(card)}
           />
         ))}
         {cards.length === 0 && (
@@ -544,7 +545,7 @@ export default function KanbanBoard() {
   const { currentUserId } = useApp();
   const { workspaceRole } = useWorkspacePersona();
   const isEmployee = workspaceRole === WORKSPACE_ROLE.CONTRIBUTOR;
-  const isTeamLead = !isEmployee;
+  const isWorkspaceOwner = workspaceRole === WORKSPACE_ROLE.OWNER;
   const canRenameColumns = ORG_FULL_ACCESS_ROLES.includes(workspaceRole);
   const { TC, TsC } = useTerminology();
   const [searchParams] = useSearchParams();
@@ -712,10 +713,9 @@ export default function KanbanBoard() {
 
     const card = prevCol?.cards.find((c) => c.id === draggedId) || { id: draggedId, title: '' };
 
-    // Permission: only the assignee or a team lead/PM can move cards.
-    // Non-assignee contributors get a silent reject — no modal, no animation.
+    // Permission: only the assignee or workspace owner can move cards.
     const isAssignee = card.owner_id === currentUserId;
-    if (!isAssignee && !isTeamLead) {
+    if (!isAssignee && !isWorkspaceOwner) {
       setDraggedId(null);
       return;
     }
@@ -813,10 +813,10 @@ export default function KanbanBoard() {
               {workspaceMeta.name}
             </h1>
 
-            {/* Read-only badge for employees */}
+            {/* Contributors can move only their own cards */}
             {isEmployee && (
               <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-dos-surface2 text-dos-muted border border-dos-border">
-                View only · your team
+                Assignee can move own cards
               </span>
             )}
 
@@ -1096,14 +1096,15 @@ export default function KanbanBoard() {
                 key={col.id}
                 column={col}
                 cards={col.cards}
-                onDrop={isEmployee ? () => {} : handleDrop}
+                onDrop={handleDrop}
                 onDragOver={() => {}}
-                onCardDragStart={isEmployee ? () => {} : handleCardDragStart}
-                onCardDragEnd={isEmployee ? () => {} : handleCardDragEnd}
-                draggedId={isEmployee ? null : draggedId}
+                onCardDragStart={handleCardDragStart}
+                onCardDragEnd={handleCardDragEnd}
+                draggedId={draggedId}
                 onCardClick={handleCardClick}
                 onCreateInColumn={handleCreateInColumn}
                 isLast={idx === columns.length - 1}
+                canMoveCard={(card) => card.owner_id === currentUserId || isWorkspaceOwner}
               />
             ))}
           </div>

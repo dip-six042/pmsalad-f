@@ -62,7 +62,7 @@ function TypeChip({ type }) {
 }
 
 // ── Owner edit row ────────────────────────────────────────────────────────────
-function OwnerRow({ owner, members, onSave, readOnly, canClaim, currentUserId }) {
+function OwnerRow({ owner, members, onSave, readOnly, canClaim, canEditAssignment, currentUserId }) {
   const [editing, setEditing] = useState(false);
   const [selected, setSelected] = useState(owner?.id || '');
 
@@ -101,8 +101,8 @@ function OwnerRow({ owner, members, onSave, readOnly, canClaim, currentUserId })
                   Claim
                 </button>
               )}
-              {/* Assign/edit: only for non-read-only users (project owner can always reassign) */}
-              {!readOnly && (
+              {/* Assign/edit: only for workspace owners */}
+              {!readOnly && canEditAssignment && (
                 <button
                   onClick={() => { setSelected(owner?.id || ''); setEditing(true); }}
                   className="text-[10px] text-dos-muted hover:text-dos-accent underline underline-offset-2 transition-colors"
@@ -367,6 +367,7 @@ function SubtasksSection({ node, allNodes }) {
 function OverviewTab({
   node, owner, members, onOwnerSave, readOnly, allNodes, currentUserId, onOpenWiki, projects,
   okrPlans, patchNodeKR, syncKRLinkKR, patchDescription, allowDescriptionEdit = true,
+  canEditOwnerAssignment = false,
   isWorkspaceMember = false,
 }) {
   const { T } = useTerminology();
@@ -404,6 +405,7 @@ function OverviewTab({
           onSave={onOwnerSave}
           readOnly={readOnly}
           canClaim={isWorkspaceMember && !owner}
+          canEditAssignment={canEditOwnerAssignment}
           currentUserId={currentUserId}
         />
 
@@ -644,6 +646,7 @@ export default function TaskDrawer() {
   const { workspaceRole } = useWorkspacePersona();
   const { T, TC } = useTerminology();
   const canApprove = workspaceRole === WORKSPACE_ROLE.HEAD_OF_DEPARTMENT || ORG_FULL_ACCESS_ROLES.includes(workspaceRole);
+  const isWorkspaceOwner = workspaceRole === WORKSPACE_ROLE.OWNER;
   /** Dept heads monitor the graph; they approve via Approvals / map panel, not by editing nodes here. */
   const hodViewOnly = workspaceRole === WORKSPACE_ROLE.HEAD_OF_DEPARTMENT;
   const { data } = useWorkspaceData();
@@ -739,7 +742,14 @@ export default function TaskDrawer() {
   const resolvedCanonical = node?.canonical_type
     || (node?.type === 'external' ? 'dependency' : node?.type === 'approval_gate' ? 'approval_gate' : 'task');
   const isNudgeable = resolvedCanonical === 'dependency' || resolvedCanonical === 'approval_gate';
-  const showNudgeBell = !!nudgeOwnerId && nudgeOwnerId !== currentUserId && isNudgeable;
+  const myBlockingContextTask = isNudgeable
+    ? allNodes.find((n) => n.owner_id === currentUserId && (n.depends_on || []).includes(node?.id))
+    : null;
+  const isDirectlyTiedForNudge = isNudgeable && (
+    !!myBlockingContextTask ||
+    (resolvedCanonical === 'approval_gate' && node?.requester_id === currentUserId)
+  );
+  const showNudgeBell = !!nudgeOwnerId && nudgeOwnerId !== currentUserId && isDirectlyTiedForNudge;
 
   useEffect(() => {
     setActiveTab('overview');
@@ -777,7 +787,11 @@ export default function TaskDrawer() {
     try {
       const result = await fetchAuthJSON(`${API}/tasks/${node.id}/nudge`, {
         method: 'POST',
-        body: JSON.stringify({ from_user_id: currentUserId, test_mode: true }),
+        body: JSON.stringify({
+          from_user_id: currentUserId,
+          context_task_id: myBlockingContextTask?.id || null,
+          test_mode: true,
+        }),
       });
       if (result.escalation_required) {
         setEscalationRequired(true);
@@ -811,6 +825,7 @@ export default function TaskDrawer() {
 
   async function handleStatusChange(newStatus) {
     if (!node || updatingStatus || newStatus === node.status) return;
+    if (!(node.owner_id === currentUserId || isWorkspaceOwner)) return;
     // Employees marking done → requires dept-head approval first
     const effectiveStatus = (!canApprove && newStatus === 'resolved') ? 'pending_approval' : newStatus;
     setStatusMenuOpen(false);
@@ -818,7 +833,7 @@ export default function TaskDrawer() {
     try {
       await fetchAuthJSON(`${API}/tasks/${node.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ status: effectiveStatus }),
+        body: JSON.stringify({ status: effectiveStatus, user_id: currentUserId }),
       });
       await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
       closeDrawer();
@@ -854,6 +869,8 @@ export default function TaskDrawer() {
   if (!drawerTaskId) return null;
 
   const owner = resolveOwner(node, members);
+  const canMoveTaskStatus = !!(node && (node.owner_id === currentUserId || isWorkspaceOwner));
+  const canEditOwnerAssignment = isWorkspaceOwner;
 
   const blockedByCount = node ? (node.depends_on || []).length : 0;
   const blockingCount  = node ? allNodes.filter((n) => (n.depends_on || []).includes(node.id)).length : 0;
@@ -925,7 +942,8 @@ export default function TaskDrawer() {
                 owner={owner}
                 members={members}
                 onOwnerSave={patchNodeOwner}
-                readOnly={hodViewOnly}
+                readOnly={hodViewOnly || !canEditOwnerAssignment}
+                canEditOwnerAssignment={canEditOwnerAssignment}
                 allNodes={allNodes}
                 currentUserId={currentUserId}
                 onOpenWiki={() => setShowWikiModal(true)}
@@ -952,14 +970,16 @@ export default function TaskDrawer() {
           <div className="px-5 py-4 border-t border-dos-border shrink-0 space-y-2">
             {/* Status selector — read-only for dept heads (use Approvals / map panel to act) */}
             <div className="relative" ref={statusMenuRef}>
-              {hodViewOnly ? (
+              {(hodViewOnly || !canMoveTaskStatus) ? (
                 <div className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-dos-surface2 border border-dos-border text-xs font-medium text-dos-text">
                   {(() => {
                     const cfg = STATUS_CONFIG[node.status] || STATUS_CONFIG.pending;
                     const Icon = cfg.icon;
                     return <><Icon size={11} className={cfg.color} /><span>{cfg.label}</span></>;
                   })()}
-                  <span className="ml-auto text-[10px] text-dos-muted">View only</span>
+                  <span className="ml-auto text-[10px] text-dos-muted">
+                    {hodViewOnly ? 'View only' : 'Assignee/workspace owner only'}
+                  </span>
                 </div>
               ) : (
                 <>

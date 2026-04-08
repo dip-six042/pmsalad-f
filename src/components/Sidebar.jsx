@@ -48,6 +48,7 @@ const NAV = [
     label: 'People',
     items: [
       { label: 'Org Chart', path: '/people/org-chart', icon: Users, requiredWorkspaceRoles: ALL },
+      { label: 'OKR Impact', path: '/people/okr-impact', icon: Target, requiredWorkspaceRoles: ALL },
     ],
   },
   {
@@ -279,7 +280,19 @@ export default function Sidebar() {
   const myTasksCount = (data?.tasks || []).filter(
     (n) => n.owner_id === currentUserId && n.status !== 'resolved' && !n.parent_node_id,
   ).length;
-  const badgeMap = { '/execution/tasks': myTasksCount };
+  const approvalsCount = (data?.tasks || []).filter((n) => {
+    if (n.status === 'pending_approval') return true;
+    const isGate = n.type === 'approval_gate' || n.type === 'approval_need' || n.status === 'blocked';
+    return isGate && (n.owner_id === currentUserId || n.requester_id === currentUserId);
+  }).length;
+  const escalationsCount = (data?.escalations || []).filter((e) =>
+    e?.status !== 'resolved' && e?.status !== 'closed' && e?.status !== 'done'
+  ).length;
+  const badgeMap = {
+    '/execution/tasks': myTasksCount,
+    '/workflow/approvals': approvalsCount,
+    '/workflow/escalations': escalationsCount,
+  };
 
   return (
     <nav className={`${sidebarCollapsed ? 'w-[3.75rem]' : 'w-64'} min-h-screen bg-dos-surface/95 border-r border-dos-border flex flex-col py-3.5 shrink-0 transition-all duration-200 backdrop-blur-sm`}>

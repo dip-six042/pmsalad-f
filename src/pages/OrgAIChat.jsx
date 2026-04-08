@@ -124,7 +124,8 @@ export default function OrgAIChat() {
   const { canBroadenScope, broadScopeTarget } = useLeadershipCapabilities();
   const selectedUser = currentUserId;
   const [activeSessionId, setActiveSessionId] = usePageState('chat_session', null);
-  const [sessions, setSessions] = useState([]);
+  const [storedSessions, setStoredSessions] = usePageState(`aurora_sessions_${selectedUser || 'default'}`, []);
+  const [sessions, setSessions] = useState(storedSessions || []);
   const [input, setInput] = useState('');
   const [sessionSearch, setSessionSearch] = useState('');
   const [loading, setLoading] = useState(false);
@@ -157,6 +158,10 @@ export default function OrgAIChat() {
 
   useEffect(() => {
     if (!data?.team_members?.length) return;
+    if (storedSessions && storedSessions.length) {
+      setSessions(storedSessions);
+      return;
+    }
     if (sessions.length) return;
 
     const now = Date.now();
@@ -284,7 +289,11 @@ export default function OrgAIChat() {
       setSessions(seedSessions);
       setActiveSessionId(seedSessions[0]?.id ?? null);
     }
-  }, [data?.team_members?.length, sessions.length, selectedUser, setActiveSessionId, newSessionParam]);
+  }, [data?.team_members?.length, sessions.length, storedSessions, selectedUser, setActiveSessionId, newSessionParam]);
+
+  useEffect(() => {
+    setStoredSessions(sessions);
+  }, [sessions, setStoredSessions]);
 
   // If the user clicks the Assistant FAB again while inside Assistant,
   // create a fresh empty session for that click.
@@ -428,16 +437,28 @@ export default function OrgAIChat() {
 
   const visibleSessions = sessions
     .filter((s) => s.user_id === selectedUser)
-    .filter((s) => !sessionSearch.trim() || s.title.toLowerCase().includes(sessionSearch.toLowerCase()))
+    .filter((s) => {
+      const q = sessionSearch.trim().toLowerCase();
+      if (!q) return true;
+      const titleMatch = String(s.title || '').toLowerCase().includes(q);
+      const firstUserMsg = (s.messages || []).find((m) => m.role === 'user')?.content || '';
+      const firstUserMatch = String(firstUserMsg).toLowerCase().includes(q);
+      return titleMatch || firstUserMatch;
+    })
     .slice()
     .sort((a, b) => (b.lastActive || 0) - (a.lastActive || 0));
 
   function deleteSession(id) {
-    setSessions((prev) => prev.filter((s) => s.id !== id));
-    if (activeSessionId === id) {
-      const remaining = sessions.filter((s) => s.id !== id && s.user_id === selectedUser);
-      setActiveSessionId(remaining[0]?.id ?? null);
-    }
+    setSessions((prev) => {
+      const next = prev.filter((s) => s.id !== id);
+      if (activeSessionId === id) {
+        const remaining = next
+          .filter((s) => s.user_id === selectedUser)
+          .sort((a, b) => (b.lastActive || 0) - (a.lastActive || 0));
+        setActiveSessionId(remaining[0]?.id ?? null);
+      }
+      return next;
+    });
   }
 
   return (
@@ -501,15 +522,27 @@ export default function OrgAIChat() {
                 value={sessionSearch}
                 onChange={(e) => setSessionSearch(e.target.value)}
                 placeholder="Search sessions…"
-                className="input-field w-full pl-7 text-xs py-2"
+                className="input-field w-full pl-7 pr-8 text-xs py-2"
               />
+              {sessionSearch.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setSessionSearch('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-dos-muted hover:text-dos-text hover:bg-dos-surface2"
+                  title="Clear search"
+                >
+                  <X size={11} />
+                </button>
+              )}
             </div>
 
             <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1">
               <div className="text-xs font-semibold uppercase tracking-wider text-dos-muted mb-3">Recent sessions</div>
 
               {visibleSessions.length === 0 ? (
-                <div className="text-sm text-dos-muted py-6 text-center">No sessions yet.</div>
+                <div className="text-sm text-dos-muted py-6 text-center">
+                  {sessionSearch.trim() ? 'No sessions match your search.' : 'No sessions yet.'}
+                </div>
               ) : (
                 <div className="space-y-2">
                   {visibleSessions.map((s) => {
@@ -540,7 +573,7 @@ export default function OrgAIChat() {
                         <button
                           type="button"
                           onClick={(e) => { e.stopPropagation(); deleteSession(s.id); }}
-                          className="absolute right-2 top-2 opacity-0 group-hover:opacity-100 p-1 rounded text-dos-muted hover:text-dos-danger transition-all"
+                          className="absolute right-2 top-2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1.5 rounded-md text-dos-muted hover:text-dos-danger hover:bg-dos-danger/10 transition-all"
                           title="Delete session"
                         >
                           <Trash2 size={12} />

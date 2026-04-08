@@ -14,6 +14,7 @@ const ROUTE_LABELS = {
   '/workflow/approvals': 'Approvals',
   '/workflow/escalations': 'Escalations',
   '/people/org-chart': 'Org Chart',
+  '/people/okr-impact': 'OKR Impact',
   '/people/teams': 'Teams',
   '/intelligence/assistant': 'Aurora',
   '/intelligence/insights': 'Insights',
@@ -27,6 +28,7 @@ const ROUTE_LABELS = {
 function NotificationBellButton({ currentUserId, notifications, onOpen }) {
   const mine = notifications.filter((n) => n.user_id === currentUserId);
   const unread = mine.filter((n) => !n.read).length;
+  const badgeText = unread > 99 ? '99+' : String(unread);
 
   return (
     <button
@@ -38,7 +40,9 @@ function NotificationBellButton({ currentUserId, notifications, onOpen }) {
     >
       <Bell size={14} />
       {unread > 0 && (
-        <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-dos-danger" />
+        <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-dos-danger text-white text-[9px] leading-4 font-semibold text-center">
+          {badgeText}
+        </span>
       )}
     </button>
   );

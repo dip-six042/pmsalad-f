@@ -5,7 +5,7 @@ import { usePageState } from '../data/usePageState';
 import { useApp } from '../context/AppContext';
 import { PageHeader, AILabel, TaskChip } from '../components/SharedComponents';
 import LoadingPhases from '../components/LoadingPhases';
-import { Copy, Mail, Check } from 'lucide-react';
+import { Copy, Mail, Check, Send, Loader2 } from 'lucide-react';
 import AssistantFab from '../components/AssistantFab';
 import { useWorkspaceViewScope, useLeadershipCapabilities, deptMatches } from '../hooks/useWorkspaceScope';
 import WorkspaceScopeToggle from '../components/WorkspaceScopeToggle';
@@ -47,6 +47,9 @@ export default function EscalationRouter() {
   const [editMessage, setEditMessage] = useState('');
   const [copied, setCopied] = useState(false);
   const [autoComputePending, setAutoComputePending] = useState(false);
+  const [sendLoading, setSendLoading] = useState(false);
+  const [sendError, setSendError] = useState(null);
+  const [sendSuccess, setSendSuccess] = useState(null);
 
   useEffect(() => {
     if (result?.escalation_message) {
@@ -115,11 +118,22 @@ export default function EscalationRouter() {
     return blockedOrOverdueAll.filter((n) => n.owner_id === currentUserId);
   }, [blockedOrOverdueAll, canBroadenScope, viewScope, currentUserId, members]);
 
+  /** Prefer skip-level manager when primary (direct manager) is flagged inactive. */
+  const escalationRecipient = useMemo(() => {
+    if (!result) return null;
+    if (result.inactive_warning && result.alternative_target) {
+      return result.alternative_target;
+    }
+    return result.primary_target;
+  }, [result]);
+
   async function computeEscalation() {
     if (!selectedTask) return;
     setLoading(true);
     setError(null);
     setResult(null);
+    setSendError(null);
+    setSendSuccess(null);
 
     try {
       const res = await apiPost('/escalation/compute', { task_id: selectedTask });
@@ -137,11 +151,25 @@ export default function EscalationRouter() {
     computeEscalation();
   }, [autoComputePending, selectedTask, loading]);
 
-  function openEmailClient() {
-    const to = result?.primary_target?.email || '';
-    const subject = encodeURIComponent(editSubject);
-    const body = encodeURIComponent(editMessage);
-    window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
+  async function sendEscalationEmail() {
+    if (!selectedTask || !escalationRecipient?.id || !editSubject.trim() || !editMessage.trim()) return;
+    setSendLoading(true);
+    setSendError(null);
+    setSendSuccess(null);
+    try {
+      const res = await apiPost('/escalation/send-email', {
+        task_id: selectedTask,
+        target_member_id: escalationRecipient.id,
+        subject: editSubject.trim(),
+        message: editMessage.trim(),
+        user_id: currentUserId || undefined,
+      });
+      setSendSuccess(`Escalation sent to ${res.sent_to || escalationRecipient.email || escalationRecipient.name}.`);
+    } catch (e) {
+      setSendError(e?.message || 'Could not send email');
+    } finally {
+      setSendLoading(false);
+    }
   }
 
   async function copyMessage() {
@@ -248,7 +276,12 @@ export default function EscalationRouter() {
                 <div className="text-xs text-dos-muted">
                   {result.primary_target?.name} has been inactive for {result.primary_target?.days_since_active} days.
                   {result.alternative_target && (
-                    <span> Consider escalating to <strong className="text-dos-accent">{result.alternative_target.name}</strong> ({result.alternative_target.role}) instead.</span>
+                    <span>
+                      {' '}
+                      The escalation email will be sent to{' '}
+                      <strong className="text-dos-accent">{result.alternative_target.name}</strong>
+                      {' '}({result.alternative_target.role}), matching the &quot;To&quot; line below.
+                    </span>
                   )}
                 </div>
               </div>
@@ -307,10 +340,14 @@ export default function EscalationRouter() {
                 <span className="text-[10px] text-dos-muted ml-auto">AI-drafted · edit before sending</span>
               </div>
 
-              {result.primary_target?.email && (
+              {escalationRecipient && (
                 <div className="text-xs text-dos-muted">
-                  To: <span className="text-dos-text font-medium">{result.primary_target.name}</span>
-                  <span className="text-dos-muted/60 ml-1">&lt;{result.primary_target.email}&gt;</span>
+                  To: <span className="text-dos-text font-medium">{escalationRecipient.name}</span>
+                  {escalationRecipient.email ? (
+                    <span className="text-dos-muted/60 ml-1">&lt;{escalationRecipient.email}&gt;</span>
+                  ) : (
+                    <span className="text-dos-warning ml-1">(no email on file — add in team directory)</span>
+                  )}
                 </div>
               )}
 
@@ -335,18 +372,46 @@ export default function EscalationRouter() {
                 />
               </div>
 
-              <div className="flex items-center gap-2 pt-1">
-                <button className="btn-primary flex items-center gap-1.5 text-xs" onClick={openEmailClient}>
-                  <Mail size={12} />
-                  Open in Email Client
-                </button>
-                <button
-                  className="btn-secondary flex items-center gap-1.5 text-xs"
-                  onClick={copyMessage}
-                >
-                  {copied ? <Check size={12} className="text-dos-success" /> : <Copy size={12} />}
-                  {copied ? 'Copied!' : 'Copy message'}
-                </button>
+              <div className="flex flex-col gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className="btn-primary flex items-center gap-1.5 text-xs"
+                    onClick={sendEscalationEmail}
+                    disabled={
+                      sendLoading ||
+                      !escalationRecipient?.id ||
+                      !escalationRecipient?.email ||
+                      !editSubject.trim() ||
+                      !editMessage.trim()
+                    }
+                  >
+                    {sendLoading ? (
+                      <Loader2 size={12} className="animate-spin" aria-hidden />
+                    ) : (
+                      <Send size={12} aria-hidden />
+                    )}
+                    Send escalation
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary flex items-center gap-1.5 text-xs"
+                    onClick={copyMessage}
+                  >
+                    {copied ? <Check size={12} className="text-dos-success" /> : <Copy size={12} />}
+                    {copied ? 'Copied!' : 'Copy message'}
+                  </button>
+                </div>
+                {sendError && (
+                  <div className="text-xs text-dos-danger bg-dos-danger/10 border border-dos-danger/20 rounded-lg px-2 py-1.5">
+                    {sendError}
+                  </div>
+                )}
+                {sendSuccess && (
+                  <div className="text-xs text-dos-success bg-dos-success/10 border border-dos-success/20 rounded-lg px-2 py-1.5">
+                    {sendSuccess}
+                  </div>
+                )}
               </div>
             </div>
           </div>

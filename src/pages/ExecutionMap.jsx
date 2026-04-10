@@ -13,9 +13,8 @@ import '@xyflow/react/dist/style.css';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Filter, AlertTriangle, Clock, CheckCircle, Circle, Plus, X, Home, ChevronDown, RotateCcw, ChevronsRight, PenLine, ArrowLeft, Sparkles, MapPin, PanelRight, Bell, Mail } from 'lucide-react';
-import { apiPost, API } from '../data/useWorkspaceData';
+import { apiPost, API, useWorkspaceData, BOOTSTRAP_QUERY_KEY } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
-import { useWorkspaceData } from '../data/useWorkspaceData';
 import { useApp } from '../context/AppContext';
 import { usePageState } from '../data/usePageState';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
@@ -772,7 +771,7 @@ function WhiteboardWidget() {
           }),
         })
       ));
-      await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
+      void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
       queryClient.invalidateQueries({ queryKey: ['projects', currentUserId] });
       setPushedCount(approved.length);
       setStep('success');
@@ -1488,7 +1487,7 @@ function ExecutionMapInner() {
       fetchAuthJSON(`${API}/tasks/${targetId}`, {
         method: 'PATCH',
         body: JSON.stringify({ depends_on: updated }),
-      }).then(() => queryClient.invalidateQueries({ queryKey: ['bootstrap'] }))
+      }).then(() => { void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] }); })
         .catch((err) => console.error('Failed to remove connection:', err));
     }
   }, [mapReadOnly, allNodes, queryClient]);
@@ -1591,7 +1590,7 @@ function ExecutionMapInner() {
       fetchAuthJSON(`${API}/tasks/${connection.target}`, {
         method: 'PATCH',
         body: JSON.stringify({ depends_on: merged }),
-      }).then(() => queryClient.invalidateQueries({ queryKey: ['bootstrap'] }))
+      }).then(() => { void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] }); })
         .catch((err) => console.error('Failed to persist connection:', err));
     }
   }, [setEdges, handleInsertBetween, handleDeleteEdge, mapReadOnly, allNodes, queryClient]);
@@ -1609,12 +1608,12 @@ function ExecutionMapInner() {
   // ── Dept-head approval actions ───────────────────────────────────────────
   async function handleApproveNode(nodeId) {
     await fetchAuthJSON(`${API}/tasks/${nodeId}`, { method: 'PATCH', body: JSON.stringify({ status: 'resolved' }) });
-    await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
+    void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
   }
 
   async function handleRejectNode(nodeId) {
     await fetchAuthJSON(`${API}/tasks/${nodeId}`, { method: 'PATCH', body: JSON.stringify({ status: 'in_progress' }) });
-    await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
+    void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
   }
 
   // ── Handle modal confirm ──────────────────────────────────────────────────
@@ -1740,7 +1739,7 @@ function ExecutionMapInner() {
       }
 
       // Refresh data so NodeDrawer can find the real node
-      await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
+      void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
       queryClient.invalidateQueries({ queryKey: ['projects', currentUserId] });
 
       // If the node was added without an explicit connection context (standalone toolbar add),
@@ -1752,7 +1751,7 @@ function ExecutionMapInner() {
             if (result?.applied?.length > 0) {
               // AI connected the node — remove it from standalone list and refresh
               setSkipRootIds((prev) => prev.filter((id) => id !== node.id));
-              await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
+              void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
             }
           } catch {
             // Non-critical — node stays standalone if AI placement fails
@@ -1850,7 +1849,7 @@ function ExecutionMapInner() {
                     body: JSON.stringify({ project_id: selectedProjectId }),
                   });
                   clearCurrentPositions();
-                  await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
+                  void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
                 } catch { /* non-critical */ } finally {
                   setReanalyzingDAG(false);
                 }

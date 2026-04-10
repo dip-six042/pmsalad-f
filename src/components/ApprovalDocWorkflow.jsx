@@ -2,6 +2,8 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { API } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
 import LogoActionOverlay from './LogoActionOverlay';
+import MentionTextarea from './MentionTextarea';
+import { extractMentionUserIds, parseCommentTextToParts } from '../lib/mentions';
 import {
   Upload, MessageSquare, CheckCircle, XCircle, AlertTriangle,
   Clock, FileText, ChevronDown, ChevronUp, Shield, Send, Plus, History, Eye, Download, X,
@@ -92,12 +94,17 @@ function CommentThread({ comments, members }) {
                   {new Date(c.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
                 </span>
               </div>
-              <p className={`text-xs leading-relaxed rounded-lg px-2.5 py-1.5 ${
+              <p className={`text-xs leading-relaxed rounded-lg px-2.5 py-1.5 whitespace-pre-wrap ${
                 c.type === 'changes_requested' ? 'bg-dos-danger/8 text-dos-danger border border-dos-danger/20' :
                 c.type === 'instruction' ? 'bg-dos-accent/8 text-dos-text border border-dos-accent/15' :
                 'bg-dos-surface2 text-dos-text'
               }`}>
-                {c.text}
+                {parseCommentTextToParts(c.text).map((p, j) =>
+                  p.type === 'mention' ? (
+                    <span key={j} className="text-blue-600 dark:text-blue-400 font-medium">@{p.label}</span>
+                  ) : (
+                    <span key={j}>{p.text}</span>
+                  ))}
               </p>
             </div>
           </div>
@@ -307,7 +314,8 @@ export default function ApprovalDocWorkflow({
     setActionLoading('comment');
     setBrandedBusy('Posting comment…');
     try {
-      await postAction('/comments', { text: commentText, type: commentType });
+      const mentions = extractMentionUserIds(commentText);
+      await postAction('/comments', { text: commentText, type: commentType, mentions });
       setCommentText('');
       onUpdate();
     } catch (err) { alert(err.message); }
@@ -616,18 +624,20 @@ export default function ApprovalDocWorkflow({
               <option value="changes_requested">Request Changes</option>
             </select>
             <div className="flex min-w-0 flex-1 gap-1.5">
-              <textarea
+              <MentionTextarea
                 value={commentText}
-                onChange={(e) => setCommentText(e.target.value)}
+                onChange={setCommentText}
+                candidates={members}
+                rows={3}
+                className="!rounded-lg !text-[11px] !leading-snug !py-2"
+                placeholder="Comment… Enter send · Shift+Enter line"
+                aria-label="Approval comment"
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
                     handleComment();
                   }
                 }}
-                rows={2}
-                className="input-field min-h-[2.75rem] flex-1 resize-y py-1.5 text-[11px] leading-snug"
-                placeholder="Comment… Enter send · Shift+Enter line"
               />
               <button
                 type="button"

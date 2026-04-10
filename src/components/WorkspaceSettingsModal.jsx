@@ -63,6 +63,7 @@ export default function WorkspaceSettingsModal({ projectId, project, workspaceMe
           color: wsColor,
           contributor_ids: wsContributors,
           column_labels: Object.fromEntries(columns.map((c) => [c.id, c.label])),
+          user_id: currentUserId || undefined,
         }),
       });
       onSaved();

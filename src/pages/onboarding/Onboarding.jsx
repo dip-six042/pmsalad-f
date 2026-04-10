@@ -139,7 +139,7 @@ export default function Onboarding() {
             primary_color: normalizeHexColor(workspaceColor),
           }),
         });
-        await queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+        void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
       } catch {
         /* Local branding still applies for loaders */
       }
@@ -179,7 +179,7 @@ export default function Onboarding() {
         body: JSON.stringify({ primary_color: normalizeHexColor(workspaceColor) }),
       });
       persistBrandingLocal({ accentColor: normalizeHexColor(workspaceColor) });
-      await queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+      void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
       setStep(3);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');

@@ -7,7 +7,7 @@ import {
   X, User, Calendar, Tag, Zap, GitBranch, Link2, CheckSquare, Square,
   AlertTriangle, ChevronDown, Plus, Edit2, Check, ExternalLink, Flag,
   Clock, CheckCircle, Circle, FileText, MessageSquare, Layers, Target, Paperclip,
-  Upload, Trash2, ImageIcon, ZoomIn, ZoomOut, Send, Sparkles, Info,
+  Upload, Trash2, ImageIcon, ZoomIn, ZoomOut, Send, Sparkles, Info, CornerDownLeft, Reply,
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { fetchAuthJSON, API } from '../lib/apiClient';
@@ -17,6 +17,8 @@ import { useTerminology } from '../hooks/useTerminology';
 import UserAvatar from './UserAvatar';
 import LinkedKeyResultsBlock from './LinkedKeyResultsBlock';
 import WikiDraftModal, { hasWikiContent } from './WikiDraftModal';
+import MentionTextarea from './MentionTextarea';
+import { extractMentionUserIds, parseCommentTextToParts, plainTextPreviewForComment } from '../lib/mentions';
 
 // ── Config ────────────────────────────────────────────────────────────────────
 const WORKFLOW_COLUMNS = [
@@ -223,8 +225,31 @@ function SubtaskRow({ subtask, members, onToggle }) {
   );
 }
 
+function CommentRichText({ text, className }) {
+  const parts = parseCommentTextToParts(text);
+  return (
+    <p className={className}>
+      {parts.map((p, i) =>
+        p.type === 'mention' ? (
+          <span key={i} className="text-blue-600 dark:text-blue-400 font-medium">
+            @{p.label}
+          </span>
+        ) : (
+          <span key={i}>{p.text}</span>
+        ))}
+    </p>
+  );
+}
+
 // ── Main panel ────────────────────────────────────────────────────────────────
-export default function TicketDetailPanel({ nodeId, members, onClose, currentUserId, isWorkspaceOwner = false }) {
+export default function TicketDetailPanel({
+  nodeId,
+  members,
+  onClose,
+  currentUserId,
+  isWorkspaceOwner = false,
+  mentionCandidates = [],
+}) {
   const qc = useQueryClient();
   const { data: bootstrap } = useWorkspaceData();
   const okrPlans = bootstrap?.okr_plans || [];
@@ -253,8 +278,10 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
   const [attachments, setAttachments] = useState([]); // [{ name, size, dataUrl, uploadedAt }]
   const [lightboxIdx, setLightboxIdx] = useState(null); // index of image open in lightbox
   const [lightboxZoom, setLightboxZoom] = useState(1);
-  const [comments, setComments] = useState([]); // [{ author_id, text, created_at }]
+  const [comments, setComments] = useState([]); // [{ id, author_id, text, created_at, reply_to?, mentions? }]
   const [newComment, setNewComment] = useState('');
+  /** WhatsApp-style reply target — cleared after send */
+  const [replyingTo, setReplyingTo] = useState(null);
   const [submittingComment, setSubmittingComment] = useState(false);
   const [statusInference, setStatusInference] = useState(null);
   const [showInferencePopover, setShowInferencePopover] = useState(false);
@@ -325,7 +352,24 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
     const text = newComment.trim();
     if (!text || submittingComment) return;
     setSubmittingComment(true);
-    const comment = { author_id: currentUserId, text, created_at: new Date().toISOString() };
+    const mentionIds = extractMentionUserIds(text);
+    const comment = {
+      id: `cmt_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+      author_id: currentUserId,
+      text,
+      created_at: new Date().toISOString(),
+      ...(mentionIds.length ? { mentions: mentionIds } : {}),
+      ...(replyingTo
+        ? {
+            reply_to: {
+              comment_id: replyingTo.comment_id,
+              author_id: replyingTo.author_id,
+              author_name: replyingTo.author_name,
+              preview_text: replyingTo.preview,
+            },
+          }
+        : {}),
+    };
     const updated = [...comments, comment];
     try {
       await fetchAuthJSON(`${API}/tasks/${nodeId}`, {
@@ -334,6 +378,7 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
       });
       setComments(updated);
       setNewComment('');
+      setReplyingTo(null);
     } catch { /* ignore */ } finally {
       setSubmittingComment(false);
     }
@@ -348,7 +393,18 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
       // Hydrate attachments + comments from persisted node data
       const t = res?.task ?? res?.node;
       if (t?.attachments?.length) setAttachments(t.attachments);
-      if (t?.comments?.length) setComments(t.comments);
+      if (t?.comments?.length) {
+        setComments(
+          t.comments.map((c, i) => ({
+            ...c,
+            id:
+              c.id ||
+              `cmt_${nodeId}_${i}_${String(c.created_at || i).replace(/[^\w-]/g, '')}`,
+          })),
+        );
+      } else {
+        setComments([]);
+      }
     } catch (e) {
       setLoadError(e?.message || 'Failed to load ticket');
     } finally {
@@ -1134,10 +1190,15 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
                     <div className="text-xs text-dos-muted italic py-2">No comments yet. Be the first to comment.</div>
                   )}
                   <div className="space-y-3">
-                    {comments.map((c, i) => {
+                    {comments.map((c) => {
                       const author = members.find((m) => m.id === c.author_id);
+                      const rt = c.reply_to && typeof c.reply_to === 'object' ? c.reply_to : null;
+                      const replyAuthorName =
+                        rt?.author_name ||
+                        members.find((m) => m.id === rt?.author_id)?.name ||
+                        'Unknown';
                       return (
-                        <div key={i} className="flex items-start gap-2.5">
+                        <div key={c.id} className="flex items-start gap-2.5">
                           <UserAvatar userId={author?.id} name={author?.name} size={24} />
                           <div className="flex-1 min-w-0 bg-dos-surface2 border border-dos-border rounded-xl px-3 py-2">
                             <div className="flex items-center gap-2 mb-1">
@@ -1145,22 +1206,73 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
                               <span className="text-[10px] text-dos-muted">
                                 {new Date(c.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · {new Date(c.created_at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
                               </span>
+                              <button
+                                type="button"
+                                title="Reply"
+                                aria-label={`Reply to ${author?.name || 'comment'}`}
+                                onClick={() =>
+                                  setReplyingTo({
+                                    comment_id: c.id,
+                                    author_id: c.author_id,
+                                    author_name: author?.name || 'Unknown',
+                                    preview: plainTextPreviewForComment(c.text, 120),
+                                  })
+                                }
+                                className="ml-auto shrink-0 p-1 rounded-md text-dos-muted hover:bg-dos-accent/10 hover:text-dos-accent transition-all"
+                              >
+                                <Reply size={14} strokeWidth={2} />
+                              </button>
                             </div>
-                            <p className="text-xs text-dos-text leading-relaxed whitespace-pre-wrap">{c.text}</p>
+                            {rt && (rt.preview_text || replyAuthorName) && (
+                              <div className="mb-2 pl-2 border-l-2 border-blue-500/50 rounded-sm">
+                                <div className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                                  {replyAuthorName}
+                                </div>
+                                <div className="text-[10px] text-dos-muted line-clamp-2">
+                                  {rt.preview_text || '…'}
+                                </div>
+                              </div>
+                            )}
+                            <CommentRichText
+                              text={c.text}
+                              className="text-xs text-dos-text leading-relaxed whitespace-pre-wrap"
+                            />
                           </div>
                         </div>
                       );
                     })}
                   </div>
+                  {replyingTo && (
+                    <div className="flex items-start gap-2 rounded-xl border border-dos-accent/25 bg-dos-accent/5 px-3 py-2 text-left">
+                      <CornerDownLeft size={16} className="text-dos-accent shrink-0 mt-0.5" aria-hidden />
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[10px] font-semibold text-dos-text">
+                          Replying to {replyingTo.author_name}
+                        </div>
+                        <div className="text-[10px] text-dos-muted line-clamp-2">{replyingTo.preview}</div>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Cancel reply"
+                        onClick={() => setReplyingTo(null)}
+                        className="p-1 rounded-md text-dos-muted hover:bg-dos-surface2 hover:text-dos-text shrink-0"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  )}
                   {/* Comment input */}
                   <div className="flex items-end gap-2 pt-1">
-                    <textarea
+                    <MentionTextarea
                       value={newComment}
-                      onChange={(e) => setNewComment(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submitComment(); }}
-                      rows={2}
+                      onChange={setNewComment}
+                      candidates={mentionCandidates}
+                      rows={4}
                       placeholder="Add a comment… (⌘↵ to send)"
-                      className="flex-1 bg-dos-surface2 border border-dos-border rounded-xl px-3 py-2 text-xs text-dos-text placeholder-dos-muted resize-none focus:outline-none focus:ring-1 focus:ring-dos-accent"
+                      aria-label="Comment"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submitComment();
+                      }}
                     />
                     <button
                       type="button"

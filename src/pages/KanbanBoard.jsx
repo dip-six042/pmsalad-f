@@ -52,6 +52,37 @@ function labelColor(l) {
   return LABEL_COLORS[Math.abs(h) % LABEL_COLORS.length];
 }
 
+/**
+ * Merge PATCH /kanban/tasks/:id/status result into the board query cache.
+ * Refetch right after PATCH can still return a pre-persist workspace snapshot from Mongo
+ * (tenant save runs on response finish), which would snap the card back — reconciliation fixes that.
+ */
+function reconcileKanbanBoardAfterDrop(prev, cardId, targetColumnId, cardSnapshot, serverTask) {
+  if (!prev?.columns || !cardId || !targetColumnId) return prev;
+  const targetIdx = prev.columns.findIndex((c) => c.id === targetColumnId);
+  if (targetIdx < 0) return prev;
+
+  const snap = cardSnapshot && typeof cardSnapshot === 'object' ? cardSnapshot : {};
+  const server = serverTask && typeof serverTask === 'object' ? serverTask : {};
+  const merged = {
+    ...snap,
+    ...server,
+    id: cardId,
+    workflow_status: targetColumnId,
+  };
+  merged.subtask_count = (merged.ai_subtasks || []).length;
+  merged.dependency_count = (merged.depends_on || []).length;
+  if (snap.owner != null) merged.owner = snap.owner;
+
+  const columns = prev.columns.map((col) => ({
+    ...col,
+    cards: (Array.isArray(col.cards) ? col.cards : []).filter((c) => c.id !== cardId),
+  }));
+  const targetCol = columns[targetIdx];
+  const cards = [merged, ...targetCol.cards];
+  return { ...prev, columns: columns.map((c, i) => (i === targetIdx ? { ...c, cards } : c)) };
+}
+
 // ── Create ticket modal ───────────────────────────────────────────────────────
 function CreateTicketModal({ projectId, defaultColumn, members, workspaceMembers, currentUserId, onClose, onCreated }) {
   const [title, setTitle] = useState('');
@@ -629,7 +660,7 @@ export default function KanbanBoard() {
       `${API}/kanban/board?project_id=${effectiveProjectId}${selectedSprintId !== 'all' ? `&sprint_id=${selectedSprintId}` : ''}`
     ),
     enabled: !!effectiveProjectId,
-    staleTime: 0,
+    staleTime: 20_000,
   });
 
   // Open task from deep-link: ?task= or legacy ?node=
@@ -716,11 +747,12 @@ export default function KanbanBoard() {
   function handleCardDragEnd() {
     setDraggedId(null);
   }
-  async function commitDrop(cardId, targetColumnId, extras = {}) {
-    await fetchAuthJSON(`${API}/kanban/tasks/${cardId}/status`, {
+  async function commitDrop(cardId, targetColumnId, extras = {}, cardSnapshot = null) {
+    const statusRes = await fetchAuthJSON(`${API}/kanban/tasks/${cardId}/status`, {
       method: 'PATCH',
       body: JSON.stringify({ workflow_status: targetColumnId, user_id: currentUserId, ...extras }),
     });
+    const serverTask = statusRes?.task;
     // If a dependency node was requested, create it
     if (extras.depTitle) {
       await fetchAuthJSON(`${API}/tasks`, {
@@ -736,8 +768,12 @@ export default function KanbanBoard() {
         }),
       });
     }
-    await qc.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+    void qc.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
     await refetchBoard();
+    const boardKey = ['kanban-board', effectiveProjectId, selectedSprintId];
+    qc.setQueryData(boardKey, (prev) =>
+      reconcileKanbanBoardAfterDrop(prev, cardId, targetColumnId, cardSnapshot, serverTask),
+    );
   }
   function runOptimisticDrop({ cardId, fromColumnId, targetColumnId, card, extras = {} }) {
     if (!cardId || !targetColumnId || fromColumnId === targetColumnId) return;
@@ -745,17 +781,23 @@ export default function KanbanBoard() {
       ...prev,
       [cardId]: { cardId, fromColumnId, targetColumnId, card },
     }));
-    commitDrop(cardId, targetColumnId, extras)
-      .catch(() => {
-        // rollback to pre-drop board state
-        refetchBoard();
+    const clearOptimistic = () => {
+      setOptimisticMoves((prev) => {
+        const next = { ...prev };
+        delete next[cardId];
+        return next;
+      });
+    };
+    commitDrop(cardId, targetColumnId, extras, card)
+      .then(() => {
+        clearOptimistic();
       })
-      .finally(() => {
-        setOptimisticMoves((prev) => {
-          const next = { ...prev };
-          delete next[cardId];
-          return next;
-        });
+      .catch(async () => {
+        try {
+          await refetchBoard();
+        } finally {
+          clearOptimistic();
+        }
       });
   }
 
@@ -855,6 +897,20 @@ export default function KanbanBoard() {
     const stakeholderIds = new Set((currentProject?.stakeholders || []).map((s) => s.member_id));
     const base = stakeholderIds.size > 0 ? members.filter((m) => stakeholderIds.has(m.id)) : members;
     return base.slice(0, 10);
+  }, [currentProject, members]);
+
+  /** Full roster for @-mentions in ticket comments (not capped like header avatars). */
+  const workspaceMentionCandidates = useMemo(() => {
+    const contributorIds = currentProject?.workspace_contributor_ids || [];
+    const ownerId = currentProject?.owner_id;
+    if (contributorIds.length > 0) {
+      const ids = ownerId && !contributorIds.includes(ownerId)
+        ? [ownerId, ...contributorIds]
+        : contributorIds;
+      return members.filter((m) => ids.includes(m.id));
+    }
+    const stakeholderIds = new Set((currentProject?.stakeholders || []).map((s) => s.member_id));
+    return stakeholderIds.size > 0 ? members.filter((m) => stakeholderIds.has(m.id)) : members;
   }, [currentProject, members]);
 
   // ── Total stats for header ──────────────────────────────────────────────────
@@ -1211,6 +1267,7 @@ export default function KanbanBoard() {
         <TicketDetailPanel
           nodeId={selectedNodeId}
           members={members}
+          mentionCandidates={workspaceMentionCandidates}
           currentUserId={currentUserId}
           isWorkspaceOwner={isWorkspaceOwner}
           onClose={() => setSelectedNodeId(null)}
@@ -1309,7 +1366,7 @@ export default function KanbanBoard() {
           }}
           onConfirm={() => {
             setShowCompletionReviewModal(false);
-            commitDrop(pendingDrop.cardId, pendingDrop.targetColId);
+            commitDrop(pendingDrop.cardId, pendingDrop.targetColId, {}, pendingDrop.card);
             setPendingDrop(null);
           }}
         />

@@ -177,12 +177,12 @@ export default function BootstrapSplashGate({ children }) {
   );
 
   return (
-    <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-black/55 backdrop-blur-sm px-6 transition-opacity duration-200">
+    <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-white/[0.03] dark:bg-white/[0.04] backdrop-blur-md backdrop-saturate-105 px-6 transition-opacity duration-200">
       <div className="flex flex-col items-center max-w-md w-full text-center">
         <BrandedLoaderLogo
           src={logoSrc}
           size={88}
-          className="rounded-2xl shadow-lg shadow-black/20 mb-6 select-none object-contain bg-dos-surface2/50 ring-1 ring-dos-accent/10"
+          className="mb-6 select-none object-contain drop-shadow-md"
         />
         <p className="text-sm font-semibold text-dos-text tracking-tight mb-1">{brandTitle}</p>
         <p className="text-[11px] text-dos-muted mb-8">Loading your workspace …</p>

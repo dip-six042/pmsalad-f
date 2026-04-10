@@ -4,6 +4,48 @@ import { AUTH_USER_UPDATED_EVENT } from '../lib/apiClient';
 
 const AppContext = createContext(null);
 
+/**
+ * Clear all `dos:*` persisted page-state keys from localStorage.
+ * Called whenever the active company changes so stale cross-company data
+ * (escalation results, OKR scores, map positions, etc.) never bleeds into
+ * a different workspace session.
+ */
+function clearAllPageState() {
+  try {
+    const keysToRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('dos:')) keysToRemove.push(k);
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * On every module load, check whether the stored company slug matches the one
+ * in the current auth session.  If they differ, wipe all page-state keys so
+ * the new session starts clean.  This runs synchronously before any React
+ * useState initialiser, ensuring hooks never read stale cross-company data.
+ */
+(function checkCompanyOnLoad() {
+  try {
+    const storedSlug = localStorage.getItem('dos:app_company_slug');
+    const raw = localStorage.getItem('dos_user');
+    const u = raw ? JSON.parse(raw) : null;
+    const currentSlug = u?.companySlug || null;
+    if (storedSlug && currentSlug && storedSlug !== currentSlug) {
+      clearAllPageState();
+    }
+    if (currentSlug) {
+      localStorage.setItem('dos:app_company_slug', currentSlug);
+    }
+  } catch {
+    /* ignore */
+  }
+}());
+
 export const TIERS = {
   owner: 1, admin: 2, manager: 3, lead: 4, contributor: 5, viewer: 6,
 };
@@ -39,6 +81,16 @@ export function AppProvider({ children }) {
       if (!raw) return;
       const u = JSON.parse(raw);
       const id = u?.teamMemberId || u?.id;
+      const newSlug = u?.companySlug || null;
+      // Detect mid-session company switch and clear stale page state + reload
+      const prevSlug = localStorage.getItem('dos:app_company_slug');
+      if (newSlug && prevSlug && prevSlug !== newSlug) {
+        clearAllPageState();
+        localStorage.setItem('dos:app_company_slug', newSlug);
+        window.location.reload();
+        return;
+      }
+      if (newSlug) localStorage.setItem('dos:app_company_slug', newSlug);
       if (id) setCurrentUserId(id);
     } catch {
       // ignore

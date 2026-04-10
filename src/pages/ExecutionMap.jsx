@@ -1128,7 +1128,9 @@ function ExecutionMapInner() {
 
   const [statusFilter, setStatusFilter] = useState('all');
   const [showFilters, setShowFilters] = useState(false);
-  const [mapMode, setMapMode] = useState(() => modeParam === 'team' ? 'team' : 'personal'); // 'personal' | 'team'  — for CEO/PM/team_lead
+  // Persisted so it survives project-switch remounts (mapKey change causes full remount).
+  // modeParam (?mode=team) takes precedence on first navigation; afterwards the stored value wins.
+  const [mapMode, setMapMode] = usePageState('map_mode', modeParam === 'team' ? 'team' : 'personal');
   const [teamViewMemberId, setTeamViewMemberId] = useState(null);
   const [teamPanelOpen, setTeamPanelOpen] = useState(false);
   const [selectedTeamDept, setSelectedTeamDept] = useState(null);
@@ -1237,16 +1239,20 @@ function ExecutionMapInner() {
     return depts.size > 0 ? [...depts].sort() : allDepartments;
   }, [isPM, allProjects, members, allDepartments]);
 
-  // Reset map state whenever the active user changes.
-  // Also reset selectedProjectId so the user doesn't see a project they can't access.
+  // Reset view state only when the active user actually changes (not on every mount).
+  // Using a ref to track previous userId so project switches (which remount this component
+  // via mapKey) don't incorrectly reset mapMode and kick the user out of team view.
+  // selectedProjectId is also intentionally NOT reset here — see outer ExecutionMap effect.
+  const prevUserIdRef = useRef(currentUserId);
   useEffect(() => {
+    if (prevUserIdRef.current === currentUserId) return; // same user — project switch remount, do nothing
+    prevUserIdRef.current = currentUserId;
     setMapMode('personal');
     setSelectedTeamDept(null);
     setTeamViewMemberId(null);
     setTeamPanelOpen(false);
-    setSelectedProjectId(null); // will auto-settle to the first visible project
     setStatusFilter('all');
-  }, [currentUserId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }); // no dep array — runs every render but skips unless userId changed
 
   // Notification / deep-link: open node drawer after navigating to the map
   useEffect(() => {
@@ -1303,11 +1309,13 @@ function ExecutionMapInner() {
   const projectName      = selectedProject?.name || 'Project';
   const projectNodeIds   = new Set(selectedProject?.node_ids || []);
 
-  const projectNodes = allNodes.filter((n) =>
-    projectNodeIds.size === 0 ||
-    projectNodeIds.has(n.id) ||
-    (selectedProject?.id && n.project_id === selectedProject.id)
-  );
+  // When there are no projects yet, show every node; otherwise scope to the selected project.
+  const projectNodes = allProjects.length === 0
+    ? allNodes
+    : allNodes.filter((n) =>
+        projectNodeIds.has(n.id) ||
+        (selectedProject?.id && n.project_id === selectedProject.id)
+      );
   const statusFiltered = statusFilter === 'all'
     ? projectNodes
     : statusFilter === 'dependencies'
@@ -1385,13 +1393,15 @@ function ExecutionMapInner() {
     if ((isTeamLead || isPM || isProjectOwner) && teamViewMemberId) {
       // Individual member perspective: their own work stays as tasks;
       // what they are waiting on (owned by someone else) is translated to dependency/approval types.
+      // Scope to projectNodes so only tasks belonging to the selected project are shown.
       const memberBase = statusFilter === 'all'
-        ? allNodes
-        : allNodes.filter((n) => nodeMatchesStatusFilter(n, statusFilter));
+        ? projectNodes
+        : projectNodes.filter((n) => nodeMatchesStatusFilter(n, statusFilter));
       const ownedIds = new Set(
         memberBase.filter((n) => n.owner_id === teamViewMemberId).map((n) => n.id)
       );
-      // Nodes this person is blocked by / waiting on from other people
+      // Nodes this person is blocked by / waiting on from other people.
+      // Use allNodes for the dep lookup so cross-project dependencies still surface as external nodes.
       const waitingOnIds = new Set();
       memberBase.filter((n) => n.owner_id === teamViewMemberId).forEach((n) => {
         (n.depends_on || []).forEach((depId) => {
@@ -1409,10 +1419,10 @@ function ExecutionMapInner() {
     }
     if ((isCEO || isPM) && selectedTeamDept) {
       const deptMemberIds = new Set(members.filter((m) => m.department === selectedTeamDept).map((m) => m.id));
-      // CEO/PM team view spans all projects — don't restrict to the currently selected project
+      // Scope to the selected project so dept view only shows tasks within that project.
       const teamBase = statusFilter === 'all'
-        ? allNodes
-        : allNodes.filter((n) => nodeMatchesStatusFilter(n, statusFilter));
+        ? projectNodes
+        : projectNodes.filter((n) => nodeMatchesStatusFilter(n, statusFilter));
       return teamBase.filter((n) => deptMemberIds.has(n.owner_id));
     }
     // Team lead / project owner "All in [workspace]" — source-of-truth DAG.
@@ -1867,21 +1877,7 @@ function ExecutionMapInner() {
               {localNodes.length} saving…
             </span>
           )}
-          {/* Execution Map side panel toggle — team mode only */}
-          {canSeeTeamMode && mapMode === 'team' && (
-            <button
-              onClick={() => setExecMapPanelOpen((v) => !v)}
-              title="Toggle per-person Execution Map panel"
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs transition-all ${
-                execMapPanelOpen
-                  ? 'bg-dos-accent/10 border-dos-accent/30 text-dos-accent'
-                  : 'bg-dos-surface2 border-dos-border text-dos-muted hover:text-dos-text'
-              }`}
-            >
-              <PanelRight size={11} />
-              <span className="hidden sm:inline">Execution Map</span>
-            </button>
-          )}
+
           {!mapReadOnly && (
             <>
               <button

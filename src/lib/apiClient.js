@@ -73,7 +73,14 @@ export function clearSession() {
     localStorage.removeItem('dos_refresh_token');
     localStorage.removeItem('dos_user');
     localStorage.removeItem('tenant_slug');
-    localStorage.removeItem('dos:app_current_user');
+    // Clear all persisted page state so stale data from a previous company/workspace
+    // never bleeds into the next session (escalation results, OKR scores, etc.)
+    const keysToRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('dos:')) keysToRemove.push(k);
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
   } catch {
     /* ignore */
   }

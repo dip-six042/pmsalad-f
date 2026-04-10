@@ -68,15 +68,50 @@ function daysFromNow(node) {
   return Math.ceil((new Date(node.due_date) - TODAY) / (1000 * 60 * 60 * 24));
 }
 
-// ── WORKFLOW COLUMNS — mirrors Kanban board columns ───────────────────────────
+// ── WORKFLOW COLUMNS — covers all template column IDs across all workspace types ──
+// Used as a fallback when no per-project workflow config is available.
 const WORKFLOW_COLUMNS = [
-  { id: 'todo',                 label: 'To Do',            color: '#6B7280' },
-  { id: 'in_progress',         label: 'In Progress',       color: '#3B82F6' },
-  { id: 'blocked',             label: 'Blocked',           color: '#EF4444' },
-  { id: 'code_review',         label: 'Code Review',       color: '#8B5CF6' },
-  { id: 'ready_for_qa',        label: 'Ready for QA',      color: '#14B8A6' },
-  { id: 'ready_for_deployment',label: 'Ready for Deploy',  color: '#F59E0B' },
-  { id: 'done',                label: 'Done',              color: '#22C55E' },
+  // Engineering
+  { id: 'todo',                  label: 'To Do',            color: '#6B7280' },
+  { id: 'in_progress',           label: 'In Progress',      color: '#3B82F6' },
+  { id: 'blocked',               label: 'Blocked',          color: '#EF4444' },
+  { id: 'code_review',           label: 'Code Review',      color: '#8B5CF6' },
+  { id: 'ready_for_qa',          label: 'Ready for QA',     color: '#14B8A6' },
+  { id: 'ready_for_deployment',  label: 'Ready for Deploy', color: '#F59E0B' },
+  { id: 'done',                  label: 'Done',             color: '#22C55E' },
+  // Sales
+  { id: 'backlog',               label: 'Backlog',          color: '#6B7280' },
+  { id: 'prospecting',           label: 'Prospecting',      color: '#3B82F6' },
+  { id: 'qualified',             label: 'Qualified',        color: '#8B5CF6' },
+  { id: 'proposal',              label: 'Proposal',         color: '#F59E0B' },
+  { id: 'negotiating',           label: 'Negotiating',      color: '#F97316' },
+  { id: 'closed_won',            label: 'Closed Won',       color: '#22C55E' },
+  { id: 'closed_lost',           label: 'Closed Lost',      color: '#EF4444' },
+  // Marketing
+  { id: 'ideas',                 label: 'Ideas',            color: '#6B7280' },
+  { id: 'planning',              label: 'Planning',         color: '#3B82F6' },
+  { id: 'in_production',         label: 'In Production',    color: '#8B5CF6' },
+  { id: 'in_review',             label: 'In Review',        color: '#F59E0B' },
+  { id: 'scheduled',             label: 'Scheduled',        color: '#14B8A6' },
+  { id: 'published',             label: 'Published',        color: '#22C55E' },
+  // Operations
+  { id: 'submitted',             label: 'Submitted',        color: '#6B7280' },
+  { id: 'pending_info',          label: 'Pending Info',     color: '#EF4444' },
+  { id: 'pending_sign_off',      label: 'Pending Sign-off', color: '#F59E0B' },
+  { id: 'approved',              label: 'Approved',         color: '#22C55E' },
+  { id: 'rejected',              label: 'Rejected',         color: '#EF4444' },
+  // Product
+  { id: 'discovery',             label: 'Discovery',        color: '#6B7280' },
+  { id: 'in_design',             label: 'In Design',        color: '#8B5CF6' },
+  { id: 'in_development',        label: 'In Development',   color: '#F59E0B' },
+  // Data / ML
+  { id: 'exploration',           label: 'Exploration',      color: '#3B82F6' },
+  { id: 'development',           label: 'Development',      color: '#8B5CF6' },
+  { id: 'testing',               label: 'Testing',          color: '#F59E0B' },
+  { id: 'peer_review',           label: 'Peer Review',      color: '#14B8A6' },
+  { id: 'deployed',              label: 'Deployed',         color: '#22C55E' },
+  // General
+  { id: 'pending_review',        label: 'Pending Review',   color: '#F59E0B' },
 ];
 
 // Frontend fallback: map core status → workflow_status when node has no workflow_status
@@ -254,11 +289,15 @@ function PersonalStatusDropdown({ current, onSelect }) {
 }
 
 // ── REGULAR TASK CARD ─────────────────────────────────────────────────────────
-function TaskCard({ node, members, onOpen, onStatusChange, allNodes, okrLink, getNodeProjectId, useDependOnMeIcon = false }) {
+function TaskCard({ node, members, onOpen, onStatusChange, allNodes, okrLink, getNodeProjectId, useDependOnMeIcon = false, projectWorkflowColumns }) {
   const navigate = useNavigate();
   const typeCfg = TYPE_COLORS[node.task_origin === 'personal' ? 'personal' : node.type] || TYPE_COLORS.internal;
   const effectiveWf = node.workflow_status || CORE_TO_WF[node.status] || 'todo';
-  const wfCfg = WORKFLOW_COLUMNS.find((c) => c.id === effectiveWf) || WORKFLOW_COLUMNS[0];
+  // Prefer per-project column config (correct label/color for custom renames),
+  // then fall back to the global list covering all template column IDs.
+  const wfCfg = (projectWorkflowColumns?.find((c) => c.id === effectiveWf))
+    || WORKFLOW_COLUMNS.find((c) => c.id === effectiveWf)
+    || WORKFLOW_COLUMNS[0];
   const owner = members.find(m => m.id === node.owner_id);
   const days = daysFromNow(node);
   const priorityCfg = PRIORITY_CONFIG[node.priority] || null;
@@ -602,7 +641,7 @@ function DependsOnMeCard({ myNode, dependents, members, onOpen }) {
 }
 
 // ── SMART CARD ROUTER ─────────────────────────────────────────────────────────
-function SmartCard({ node, members, onOpen, onStatusChange, allNodes, currentUserId, onDecision, okrLink, getNodeProjectId, useDependOnMeIcon = false }) {
+function SmartCard({ node, members, onOpen, onStatusChange, allNodes, currentUserId, onDecision, okrLink, getNodeProjectId, useDependOnMeIcon = false, projectWorkflowColumns }) {
   if (node.type === 'approval_gate' && node.owner_id === currentUserId) {
     return <ApprovalApproverCard node={node} members={members} onOpen={onOpen} currentUserId={currentUserId} onDecision={onDecision} />;
   }
@@ -616,6 +655,7 @@ function SmartCard({ node, members, onOpen, onStatusChange, allNodes, currentUse
       okrLink={okrLink}
       getNodeProjectId={getNodeProjectId}
       useDependOnMeIcon={useDependOnMeIcon}
+      projectWorkflowColumns={projectWorkflowColumns}
     />
   );
 }
@@ -770,6 +810,16 @@ export default function MyTasks() {
   }, [projects]);
 
   const getNodeProjectId = (node) => node.project_id || nodeProjectMap[node.id] || null;
+
+  // Build a projectId → workspace workflow columns map so TaskCard can show the
+  // correct column label/color for any template (not just engineering).
+  const projectWorkflowMap = useMemo(() => {
+    const map = {};
+    projects.forEach(p => {
+      if (p.workspace_workflow_columns) map[p.id] = p.workspace_workflow_columns;
+    });
+    return map;
+  }, [projects]);
 
   // Scope nodes to the current user's visible projects.
   // A node is visible if it has no project association OR it belongs to a visible project.
@@ -1130,7 +1180,8 @@ export default function MyTasks() {
                 {visibleApprovals.map(node => (
                   <SmartCard key={node.id} node={node} members={members} onOpen={openDrawer}
                     onStatusChange={handleStatusChange} allNodes={allNodes} currentUserId={currentUserId} onDecision={refreshAfterMutation} getNodeProjectId={getNodeProjectId}
-                    useDependOnMeIcon={othersDependOn.has(node.id)} />
+                    useDependOnMeIcon={othersDependOn.has(node.id)}
+                    projectWorkflowColumns={projectWorkflowMap[getNodeProjectId(node)] || null} />
                 ))}
               </div>
             )}
@@ -1142,7 +1193,8 @@ export default function MyTasks() {
                   <SmartCard key={node.id} node={node} members={members} onOpen={openDrawer}
                     onStatusChange={handleStatusChange} allNodes={allNodes} currentUserId={currentUserId}
                     okrLink={findKRForNode(node.id)} getNodeProjectId={getNodeProjectId}
-                    useDependOnMeIcon={othersDependOn.has(node.id)} />
+                    useDependOnMeIcon={othersDependOn.has(node.id)}
+                    projectWorkflowColumns={projectWorkflowMap[getNodeProjectId(node)] || null} />
                 ))}
               </div>
             )}
@@ -1156,7 +1208,8 @@ export default function MyTasks() {
                   <SmartCard key={node.id} node={node} members={members} onOpen={openDrawer}
                     onStatusChange={handleStatusChange} allNodes={allNodes} currentUserId={currentUserId}
                     okrLink={findKRForNode(node.id)} getNodeProjectId={getNodeProjectId}
-                    useDependOnMeIcon={othersDependOn.has(node.id)} />
+                    useDependOnMeIcon={othersDependOn.has(node.id)}
+                    projectWorkflowColumns={projectWorkflowMap[getNodeProjectId(node)] || null} />
                 ))}
               </div>
             )}

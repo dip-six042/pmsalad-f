@@ -23,8 +23,10 @@ export const COMPLETION_REVIEW_COLS = new Set([
 ]);
 
 // Done-equivalent columns — owner-only
+// Includes both success finals (done, closed_won, published, deployed, approved)
+// and terminal failure finals (closed_lost, rejected) — all require workspace owner.
 export const DONE_COLS = new Set([
-  'done', 'closed_won', 'published', 'deployed', 'approved',
+  'done', 'closed_won', 'closed_lost', 'published', 'deployed', 'approved', 'rejected',
 ]);
 
 // ── Notify Transition Modal ────────────────────────────────────────────────────

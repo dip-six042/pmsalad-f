@@ -31,6 +31,93 @@ function generateSparkline(currentValue, weeks = 6) {
   return data;
 }
 
+// ── Markdown renderer ─────────────────────────────────────────────────────────
+// Renders a plain-text AI response that may contain markdown into proper JSX.
+// Handles: ## headings, bold (**text**), italic (*text*), ordered + unordered lists.
+// No external dependencies required.
+function MarkdownText({ text, className = '' }) {
+  if (!text) return null;
+
+  // Inline formatter: bold → <strong>, italic → <em>
+  function inlineFormat(str) {
+    const parts = [];
+    const re = /\*\*(.+?)\*\*|\*(.+?)\*/g;
+    let last = 0, m;
+    while ((m = re.exec(str)) !== null) {
+      if (m.index > last) parts.push(str.slice(last, m.index));
+      if (m[1] !== undefined) parts.push(<strong key={m.index}>{m[1]}</strong>);
+      else parts.push(<em key={m.index}>{m[2]}</em>);
+      last = re.lastIndex;
+    }
+    if (last < str.length) parts.push(str.slice(last));
+    return parts.length ? parts : str;
+  }
+
+  const blocks = [];
+  const lines = text.split('\n');
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    // Skip blank lines between blocks
+    if (!line.trim()) { i++; continue; }
+
+    // Heading ## / ###
+    const h2 = line.match(/^#{2,3}\s+(.*)/);
+    if (h2) {
+      blocks.push(
+        <p key={i} className="font-semibold text-dos-text mt-3 mb-1">{inlineFormat(h2[1])}</p>
+      );
+      i++; continue;
+    }
+
+    // Ordered list — collect consecutive numbered lines
+    if (/^\d+\.\s/.test(line)) {
+      const items = [];
+      while (i < lines.length && /^\d+\.\s/.test(lines[i])) {
+        items.push(<li key={i}>{inlineFormat(lines[i].replace(/^\d+\.\s/, ''))}</li>);
+        i++;
+      }
+      blocks.push(<ol key={`ol-${i}`} className="list-decimal list-outside pl-5 space-y-0.5">{items}</ol>);
+      continue;
+    }
+
+    // Unordered list — collect consecutive bullet lines
+    if (/^[-*]\s/.test(line)) {
+      const items = [];
+      while (i < lines.length && /^[-*]\s/.test(lines[i])) {
+        items.push(<li key={i}>{inlineFormat(lines[i].replace(/^[-*]\s/, ''))}</li>);
+        i++;
+      }
+      blocks.push(<ul key={`ul-${i}`} className="list-disc list-outside pl-5 space-y-0.5">{items}</ul>);
+      continue;
+    }
+
+    // Plain paragraph — collect until blank line or list/heading
+    const paraLines = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !/^#{2,3}\s/.test(lines[i]) &&
+      !/^\d+\.\s/.test(lines[i]) &&
+      !/^[-*]\s/.test(lines[i])
+    ) {
+      paraLines.push(lines[i]);
+      i++;
+    }
+    blocks.push(
+      <p key={`p-${i}`}>{inlineFormat(paraLines.join(' '))}</p>
+    );
+  }
+
+  return (
+    <div className={`text-sm leading-relaxed space-y-1.5 ${className}`}>
+      {blocks}
+    </div>
+  );
+}
+
 // ── CONSTANTS ─────────────────────────────────────────────────────────────────
 
 const SEVERITY_CONFIG = {
@@ -769,7 +856,7 @@ function ResultCard({ result, index, onSave, onDrill }) {
       {narrative && (
         <div className={`flex items-start gap-2.5 px-5 py-3 border-b border-dos-border ${sevCfg.bg}`}>
           <SevIcon className={`w-4 h-4 flex-shrink-0 mt-0.5 ${sevCfg.color}`} />
-          <p className="text-sm leading-relaxed text-dos-text">{narrative}</p>
+          <MarkdownText text={narrative} className="text-dos-text" />
         </div>
       )}
 
@@ -1065,7 +1152,9 @@ function WhatIfPanel({ nodes, userId }) {
       </div>
 
       {narrative && (
-        <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl px-4 py-3 text-sm text-amber-900">{narrative}</div>
+        <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl px-4 py-3">
+          <MarkdownText text={narrative} className="text-amber-900" />
+        </div>
       )}
 
       {result && !result.error && (
@@ -1276,34 +1365,6 @@ export default function InsightsNarratives() {
           </div>
         </div>
 
-        {/* ── PROMPT COMPOSER ── */}
-        <form onSubmit={handleSubmit} className="mt-4 relative">
-          <div className="flex items-center gap-2 bg-dos-surface border border-dos-border hover:border-dos-accent/40 focus-within:border-dos-accent/50 rounded-2xl px-4 py-3 transition-colors">
-            <Search className="w-5 h-5 text-dos-muted flex-shrink-0" />
-            <input
-              ref={inputRef}
-              type="text"
-              value={queryInput}
-              onChange={e => setQueryInput(e.target.value)}
-              placeholder="Ask anything… e.g. Which team is causing the most downstream blockers?"
-              className="flex-1 bg-transparent text-sm text-dos-text placeholder-dos-muted outline-none"
-            />
-            {queryInput && (
-              <button type="button" onClick={() => setQueryInput('')}
-                className="p-1 rounded hover:bg-dos-surface2 text-dos-muted hover:text-dos-text transition-colors">
-                <X className="w-4 h-4" />
-              </button>
-            )}
-            <button
-              type="submit"
-              disabled={!queryInput.trim() || isLoading}
-              className="flex items-center gap-1.5 bg-dos-accent hover:bg-dos-accent/90 disabled:opacity-40 text-white text-sm font-medium px-4 py-1.5 rounded-xl transition-colors flex-shrink-0">
-              {isLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
-              <span className="hidden sm:block">Run</span>
-            </button>
-          </div>
-        </form>
-
         {/* ── TABS ── */}
         <div className="flex items-center gap-1 mt-4 border-b border-dos-border">
           {TABS.map(tab => {
@@ -1328,26 +1389,33 @@ export default function InsightsNarratives() {
         {/* ═══════════════════════════════════════════════════════ ASK AI */}
         {activeTab === 'ask' && (
           <div className="space-y-5 w-full max-w-none min-w-0">
-            {/* Highlights */}
-            <HighlightsWidget userId={currentUserId} />
-
-            {/* Suggested prompts */}
-            {suggestedPrompts.length > 0 && (
-              <div>
-                <div className="text-xs font-medium text-dos-muted mb-2.5 flex items-center gap-1.5">
-                  <Lightbulb className="w-3.5 h-3.5" />
-                  Suggested for you
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {suggestedPrompts.map((p, i) => (
-                    <button key={i} onClick={() => { setQueryInput(p); inputRef.current?.focus(); }}
-                      className="text-left text-sm text-dos-muted hover:text-dos-text bg-dos-surface2/80 hover:bg-dos-surface2 border border-dos-border hover:border-dos-accent/30 rounded-xl px-3.5 py-2.5 transition-all">
-                      {p}
-                    </button>
-                  ))}
-                </div>
+            {/* ── PROMPT COMPOSER ── */}
+            <form onSubmit={handleSubmit}>
+              <div className="flex items-center gap-2 bg-dos-surface border border-dos-border hover:border-dos-accent/40 focus-within:border-dos-accent/50 rounded-2xl px-4 py-3 transition-colors">
+                <Search className="w-5 h-5 text-dos-muted flex-shrink-0" />
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={queryInput}
+                  onChange={e => setQueryInput(e.target.value)}
+                  placeholder="Ask anything… e.g. Which team is causing the most downstream blockers?"
+                  className="flex-1 bg-transparent text-sm text-dos-text placeholder-dos-muted outline-none"
+                />
+                {queryInput && (
+                  <button type="button" onClick={() => setQueryInput('')}
+                    className="p-1 rounded hover:bg-dos-surface2 text-dos-muted hover:text-dos-text transition-colors">
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={!queryInput.trim() || isLoading}
+                  className="flex items-center gap-1.5 bg-dos-accent hover:bg-dos-accent/90 disabled:opacity-40 text-white text-sm font-medium px-4 py-1.5 rounded-xl transition-colors flex-shrink-0">
+                  {isLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
+                  <span className="hidden sm:block">Run</span>
+                </button>
               </div>
-            )}
+            </form>
 
             {/* Query history */}
             {queryHistory.length > 0 && (

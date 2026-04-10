@@ -21,7 +21,7 @@ import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import {
   CheckCircle, Shield, Target,
   Plus, Lock, ArrowRight, ThumbsUp, ThumbsDown, HelpCircle, GitBranch,
-  Filter, Calendar, Video, Users, BarChart2, Network,
+  Filter, Calendar, Video, Users, BarChart2, Network, ChevronDown,
 } from 'lucide-react';
 import { useWorkspaceData, useHealthCheck } from '../data/useWorkspaceData';
 import { useApp } from '../context/AppContext';
@@ -202,6 +202,57 @@ function UrgencyChip({ node }) {
   return null;
 }
 
+// ── PERSONAL STATUS OPTIONS ────────────────────────────────────────────────────
+const PERSONAL_STATUSES = [
+  { id: 'todo',        label: 'To Do',      color: '#6B7280' },
+  { id: 'in_progress', label: 'In Progress', color: '#3B82F6' },
+  { id: 'blocked',     label: 'Blocked',     color: '#EF4444' },
+  { id: 'done',        label: 'Done',        color: '#22C55E' },
+];
+
+function PersonalStatusDropdown({ current, onSelect }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+
+  useEffect(() => {
+    function handler(e) { if (!ref.current?.contains(e.target)) setOpen(false); }
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
+
+  const currentCfg = PERSONAL_STATUSES.find(s => s.id === current) || PERSONAL_STATUSES[0];
+
+  return (
+    <div className="relative shrink-0" ref={ref}>
+      <button
+        onClick={(e) => { e.stopPropagation(); setOpen(v => !v); }}
+        style={{ background: `${currentCfg.color}1a`, color: currentCfg.color, border: `1px solid ${currentCfg.color}40` }}
+        className="text-[10px] font-medium px-2 py-0.5 rounded-md flex items-center gap-1 hover:opacity-80 transition-opacity"
+      >
+        <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: currentCfg.color }} />
+        {currentCfg.label}
+        <ChevronDown size={8} />
+      </button>
+      {open && (
+        <div className="absolute top-full right-0 mt-1 w-36 bg-dos-surface border border-dos-border rounded-xl shadow-xl z-50 py-1 overflow-hidden">
+          {PERSONAL_STATUSES.map(s => (
+            <button key={s.id}
+              onClick={(e) => { e.stopPropagation(); setOpen(false); onSelect(s.id); }}
+              className="w-full text-left px-3 py-2 text-xs hover:bg-dos-surface2 transition-colors flex items-center gap-2"
+            >
+              <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: s.color }} />
+              <span style={{ color: s.id === current ? s.color : undefined }}
+                className={s.id === current ? 'font-semibold' : 'text-dos-muted'}>
+                {s.id === current && '✓ '}{s.label}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── REGULAR TASK CARD ─────────────────────────────────────────────────────────
 function TaskCard({ node, members, onOpen, onStatusChange, allNodes, okrLink, getNodeProjectId, useDependOnMeIcon = false }) {
   const navigate = useNavigate();
@@ -289,13 +340,20 @@ function TaskCard({ node, members, onOpen, onStatusChange, allNodes, okrLink, ge
           </span>
         )}
         <div className="flex-1" />
-        <span
-          style={{ background: `${wfCfg.color}1a`, color: wfCfg.color, border: `1px solid ${wfCfg.color}40` }}
-          className="text-[10px] font-medium px-2 py-0.5 rounded-md flex items-center gap-1 shrink-0"
-        >
-          <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: wfCfg.color }} />
-          {wfCfg.label}
-        </span>
+        {node.task_origin === 'personal' ? (
+          <PersonalStatusDropdown
+            current={effectiveWf}
+            onSelect={(s) => onStatusChange?.(node.id, s)}
+          />
+        ) : (
+          <span
+            style={{ background: `${wfCfg.color}1a`, color: wfCfg.color, border: `1px solid ${wfCfg.color}40` }}
+            className="text-[10px] font-medium px-2 py-0.5 rounded-md flex items-center gap-1 shrink-0"
+          >
+            <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: wfCfg.color }} />
+            {wfCfg.label}
+          </span>
+        )}
         {getNodeProjectId && (
           <button
             onClick={() => {
@@ -731,11 +789,18 @@ export default function MyTasks() {
     if (targetTaskId) openDrawer(targetTaskId);
   }, [searchParams, openDrawer]);
 
-  // Merge nodes with personal tasks and apply local status overrides
-  const allNodes = [
-    ...nodes.map(n => ({ ...n, status: localStatuses[n.id] || n.status })),
-    ...personalTasks,
-  ];
+  // Merge nodes with personal tasks and apply local status overrides (API nodes take precedence)
+  const allNodes = useMemo(() => {
+    const seen = new Set();
+    return [
+      ...nodes.map(n => ({ ...n, status: localStatuses[n.id] || n.status })),
+      ...personalTasks,
+    ].filter(n => {
+      if (seen.has(n.id)) return false;
+      seen.add(n.id);
+      return true;
+    });
+  }, [nodes, personalTasks, localStatuses]);
 
   // ── ACTION INBOX — all my unresolved work ───────────────────────────────────
   // approval_gate: only shows when I'm the APPROVER (owner_id). Requester view not shown here.
@@ -746,9 +811,10 @@ export default function MyTasks() {
   });
 
   // ── DEPENDENCY SPLIT — who is actively waiting downstream on my work? ────────
-  // Build set of node IDs that other people's unresolved nodes depend_on
+  // Use the full task list (not just visible-project nodes) so cross-project
+  // downstream tasks (e.g. in projects Ebuka can't see) are still detected.
   const othersDependOn = new Set();
-  allNodes.forEach(n => {
+  (data?.tasks || []).forEach(n => {
     if (n.owner_id === currentUserId) return; // skip my own nodes
     if (n.status === 'resolved') return;       // skip resolved others
     (n.depends_on || []).forEach(id => othersDependOn.add(id));
@@ -888,17 +954,11 @@ export default function MyTasks() {
     if (typeFilter === 'others_depend' && othersDependOnMeItems.length === 0) setTypeFilter('all');
   }, [typeFilter, hasAssignedApprovals, othersDependOnMeItems.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── COMPLETED items — resolved tasks without an active workspace ────────────
+  // ── COMPLETED items — all resolved tasks owned by current user ────────────
   const completedItems = useMemo(() => {
-    const wsProjectIds = new Set(projects.filter((p) => p.has_workspace).map((p) => p.id));
-    return allNodes.filter((n) => {
-      if (n.owner_id !== currentUserId) return false;
-      if (n.status !== 'resolved') return false;
-      const pid = getNodeProjectId(n);
-      return !pid || !wsProjectIds.has(pid);
-    });
+    return allNodes.filter((n) => n.owner_id === currentUserId && n.status === 'resolved');
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allNodes, currentUserId, projects]);
+  }, [allNodes, currentUserId]);
 
   const TYPE_FILTERS = [
     { key: 'all',           label: 'All' },

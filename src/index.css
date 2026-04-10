@@ -373,25 +373,28 @@ select[class*="text-\[10px\]"]:not([multiple]):not(.select-native) {
   50% { transform: translateY(-6px); }
 }
 
-@keyframes assistantGlow {
+@keyframes carrotGlow {
   0%, 100% {
-    box-shadow:
-      0 0 0 0 rgb(102 187 153 / 0),
-      0 10px 30px rgb(0 0 0 / 0.08),
-      inset 0 1px 0 rgb(255 255 255 / 0.35);
+    filter:
+      drop-shadow(0 0 4px rgb(102 187 102 / 0))
+      drop-shadow(0 6px 14px rgb(0 0 0 / 0.10));
   }
   50% {
-    box-shadow:
-      0 0 0 3px rgb(102 187 153 / 0.22),
-      0 12px 38px rgb(0 0 0 / 0.1),
-      0 0 22px rgb(102 187 153 / 0.28),
-      inset 0 1px 0 rgb(255 255 255 / 0.5);
+    filter:
+      drop-shadow(0 0 10px rgb(102 187 102 / 0.65))
+      drop-shadow(0 0 22px rgb(102 187 102 / 0.30))
+      drop-shadow(0 6px 14px rgb(0 0 0 / 0.14));
   }
 }
 
 .assistant-fab {
-  animation: assistantFloat 2.8s ease-in-out infinite, assistantGlow 2.8s ease-in-out infinite;
-  will-change: transform, box-shadow;
+  animation: assistantFloat 2.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.assistant-fab-img {
+  animation: carrotGlow 2.8s ease-in-out infinite;
+  will-change: filter;
 }
 
 .assistant-fab-label {

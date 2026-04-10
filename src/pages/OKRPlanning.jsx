@@ -135,11 +135,15 @@ function CreatePlanModal({ members, projects, currentUserId, defaultOwnerId, can
 }
 
 // ── Key Result Row ────────────────────────────────────────────────────────────
-function KRRow({ kr, nodes, members, objId, planId, onUpdate }) {
+function KRRow({ kr, nodes, members, objId, planId, onUpdate, onRefetch }) {
   const [expanded, setExpanded] = useState(false);
   const [showLinkMenu, setShowLinkMenu] = useState(false);
   const [editField, setEditField] = useState(null); // which field is being edited
   const [editVal, setEditVal] = useState('');
+  const [showConfirmTarget, setShowConfirmTarget] = useState(false);
+  const [confirmValue, setConfirmValue]           = useState('');
+  const [showMeasure, setShowMeasure]             = useState(false);
+  const [measureVal, setMeasureVal]               = useState('');
 
   const dri = members.find((m) => m.id === kr.dri_id);
   const linkedNodes = nodes.filter((n) => (kr.linked_node_ids || []).includes(n.id));
@@ -147,24 +151,77 @@ function KRRow({ kr, nodes, members, objId, planId, onUpdate }) {
   const status = statusLabel(pct);
   const unlinkedNodes = nodes.filter((n) => !(kr.linked_node_ids || []).includes(n.id) && n.project_id);
 
+  // Use dedicated link-task endpoint so AI relevance scoring fires in background
   async function linkNode(nodeId) {
-    const newLinks = [...(kr.linked_node_ids || []), nodeId];
     setShowLinkMenu(false);
-    await onUpdate(objId, kr.id, { linked_node_ids: newLinks });
+    try {
+      await fetchAuthJSON(`${API}/okr-planning/key-results/${kr.id}/link-task`, {
+        method: 'POST',
+        body: JSON.stringify({ node_id: nodeId }),
+      });
+      onRefetch?.();
+    } catch (e) { console.error('[linkNode]', e); }
   }
   async function unlinkNode(nodeId) {
-    const newLinks = (kr.linked_node_ids || []).filter((id) => id !== nodeId);
-    await onUpdate(objId, kr.id, { linked_node_ids: newLinks });
+    try {
+      await fetchAuthJSON(`${API}/okr-planning/key-results/${kr.id}/link-task/${nodeId}`, {
+        method: 'DELETE',
+      });
+      onRefetch?.();
+    } catch (e) { console.error('[unlinkNode]', e); }
+  }
+
+  async function handleConfirmTarget(e) {
+    e.preventDefault();
+    try {
+      await fetchAuthJSON(`${API}/okr-planning/key-results/${kr.id}/confirm-target`, {
+        method: 'POST',
+        body: JSON.stringify({ value: parseFloat(confirmValue) }),
+      });
+      setShowConfirmTarget(false);
+      setConfirmValue('');
+      onRefetch?.();
+    } catch (err) { console.error('[confirmTarget]', err); }
+  }
+
+  async function handleRecordMeasurement(e) {
+    e.preventDefault();
+    const val = parseFloat(measureVal);
+    if (isNaN(val)) return;
+    try {
+      await fetchAuthJSON(`${API}/okr-planning/key-results/${kr.id}/snapshot`, {
+        method: 'POST',
+        body: JSON.stringify({ value: val, month: new Date().getMonth() % 3 + 1 }),
+      });
+      setShowMeasure(false);
+      setMeasureVal('');
+      onRefetch?.();
+    } catch (err) { console.error('[recordMeasurement]', err); }
   }
 
   function startEdit(field, val) { setEditField(field); setEditVal(String(val ?? '')); }
   async function commitEdit() {
     if (editField === null) return;
     const update = {};
-    if (editField === 'target_value') update.target_value = parseFloat(editVal) || 0;
-    else if (editField === 'weight') update.weight = Math.min(1, parseFloat(editVal) / 100 || 0);
-    else if (editField === 'current_value_override') update.current_value_override = parseFloat(editVal) || null;
-    else update[editField] = editVal;
+    if (editField === 'target_value') {
+      update.target_value = parseFloat(editVal) || 0;
+    } else if (editField === 'weight') {
+      // Weight is set via dedicated endpoint so siblings are redistributed
+      const w = Math.min(1, Math.max(0, parseFloat(editVal) / 100 || 0));
+      setEditField(null);
+      try {
+        await fetchAuthJSON(`${API}/okr-planning/key-results/${kr.id}/weight`, {
+          method: 'PATCH',
+          body: JSON.stringify({ weight: w }),
+        });
+        onRefetch?.();
+      } catch (err) { console.error('[setWeight]', err); }
+      return;
+    } else if (editField === 'current_value_override') {
+      update.current_value_override = parseFloat(editVal) || null;
+    } else {
+      update[editField] = editVal;
+    }
     setEditField(null);
     await onUpdate(objId, kr.id, update);
   }
@@ -196,15 +253,45 @@ function KRRow({ kr, nodes, members, objId, planId, onUpdate }) {
       >
         {expanded ? <ChevronDown size={12} className="text-dos-muted shrink-0" /> : <ChevronRight size={12} className="text-dos-muted shrink-0" />}
 
-        {/* Title */}
+        {/* Title + progress */}
         <div className="flex-1 min-w-0">
           <div className="text-xs font-medium text-dos-text truncate">{kr.title}</div>
           <div className="mt-1.5"><ProgressBar pct={pct} /></div>
+          {(kr.progress_mode === 'metric' || kr.progress_mode === 'hybrid') && (
+            <div className="mt-1 space-y-0.5">
+              <div className="flex items-center gap-1.5 text-[10px] text-dos-muted">
+                <span className="w-10 shrink-0">Effort</span>
+                <div className="w-[42%]"><ProgressBar pct={kr.effort_pct ?? 0} height={3} /></div>
+                <span className="w-5 text-right">{kr.effort_pct ?? 0}%</span>
+              </div>
+              {kr.metric_pct != null ? (
+                <div className="flex items-center gap-1.5 text-[10px] text-dos-muted">
+                  <span className="w-10 shrink-0">Metric</span>
+                  <div className="w-[42%]"><ProgressBar pct={kr.metric_pct} height={3} /></div>
+                  <span className="w-5 text-right">{kr.metric_pct}%</span>
+                </div>
+              ) : (
+                <div className="text-[10px] text-dos-muted/60 pl-11">
+                  {(kr.effort_pct ?? 0) >= 100 ? 'Enter metric result to finalize' : 'Metric entered after tasks complete'}
+                </div>
+              )}
+            </div>
+          )}
+          {/* Pending metric confirmation badge */}
+          {kr.pending_target_confirmation && !kr.target_confirmed && (
+            <div className="mt-1 flex items-center gap-1.5 text-[10px] text-amber-400">
+              <AlertTriangle size={9} />
+              <span>All tasks done — confirm metric</span>
+            </div>
+          )}
         </div>
 
-        {/* Weight */}
-        <div className="text-center w-12 shrink-0" onClick={(e) => { e.stopPropagation(); startEdit('weight', Math.round((kr.weight || 0) * 100)); }}>
-          <div className="text-[10px] text-dos-muted">Weight</div>
+        {/* Weight + lock */}
+        <div className="text-center w-12 shrink-0" onClick={(e) => { e.stopPropagation(); if (!kr.weight_locked) startEdit('weight', Math.round((kr.weight || 0) * 100)); }}>
+          <div className="text-[10px] text-dos-muted flex items-center justify-center gap-0.5">
+            Weight
+            {kr.weight_locked && <span title="Weight locked" className="text-dos-accent">🔒</span>}
+          </div>
           <div className="text-xs font-mono text-dos-text">{Math.round((kr.weight || 0) * 100)}%</div>
         </div>
 
@@ -253,7 +340,17 @@ function KRRow({ kr, nodes, members, objId, planId, onUpdate }) {
               </div>
             ) : (
               <>
-                <button type="button" onClick={() => startEdit('weight', Math.round((kr.weight || 0) * 100))} className="hover:text-dos-text">Edit weight</button>
+                <button
+                  type="button"
+                  onClick={() => kr.weight_locked
+                    ? onUpdate(objId, kr.id, { weight_locked: false })
+                    : startEdit('weight', Math.round((kr.weight || 0) * 100))
+                  }
+                  className="hover:text-dos-text"
+                  title={kr.weight_locked ? 'Click to unlock weight' : 'Edit weight'}
+                >
+                  {kr.weight_locked ? '🔒 Unlock weight' : 'Edit weight'}
+                </button>
                 <button type="button" onClick={() => startEdit('target_value', kr.target_value)} className="hover:text-dos-text">Edit target</button>
                 {kr.linked_node_ids?.length === 0 && (
                   <button type="button" onClick={() => startEdit('current_value_override', kr.current_value ?? 0)} className="hover:text-dos-text">Enter value manually</button>
@@ -261,6 +358,85 @@ function KRRow({ kr, nodes, members, objId, planId, onUpdate }) {
               </>
             )}
           </div>
+
+          {/* AI classification info */}
+          {kr.causal_tightness != null && (
+            <div className="text-[10px] text-dos-muted/70 flex items-center gap-1.5">
+              <Zap size={9} />
+              <span>
+                {kr.causal_tightness >= 0.7 ? 'Metric-driven' : kr.causal_tightness <= 0.3 ? 'Task-driven' : 'Balanced'} KR
+                · Causal tightness: {Math.round(kr.causal_tightness * 100)}%
+                {kr.causal_rationale && <span className="ml-1 text-dos-muted/50">— {kr.causal_rationale}</span>}
+              </span>
+            </div>
+          )}
+
+          {/* Record measurement — available for metric/hybrid KRs or any KR with a target value */}
+          {(kr.progress_mode === 'metric' || kr.progress_mode === 'hybrid' || kr.target_value != null) && !kr.target_confirmed && (
+            <div className="flex items-center gap-2">
+              {showMeasure ? (
+                <form onSubmit={handleRecordMeasurement} className="flex items-center gap-2 flex-1">
+                  <input
+                    autoFocus type="number" step="any"
+                    value={measureVal} onChange={(e) => setMeasureVal(e.target.value)}
+                    placeholder={`Current value${kr.target_unit ? ` (${kr.target_unit})` : ''}`}
+                    className="w-40 bg-dos-surface border border-dos-border rounded px-2 py-1 text-xs text-dos-text focus:outline-none focus:ring-1 focus:ring-dos-accent"
+                  />
+                  {kr.target_value != null && (
+                    <span className="text-[11px] text-dos-muted shrink-0">/ {kr.target_value}{kr.target_unit ? ` ${kr.target_unit}` : ''}</span>
+                  )}
+                  <button type="submit" className="px-2.5 py-1 bg-dos-accent/20 text-dos-accent text-[11px] rounded hover:bg-dos-accent/30">Save</button>
+                  <button type="button" onClick={() => setShowMeasure(false)} className="text-dos-muted hover:text-dos-text"><X size={11} /></button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => { setMeasureVal(String(kr.current_value ?? '')); setShowMeasure(true); }}
+                  className="text-[11px] text-dos-muted hover:text-dos-text flex items-center gap-1.5"
+                >
+                  <Camera size={11} />
+                  {kr.current_value != null ? `Update measurement (current: ${kr.current_value}${kr.target_unit ? ` ${kr.target_unit}` : ''})` : 'Record measurement'}
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Pending target confirmation prompt */}
+          {kr.pending_target_confirmation && !kr.target_confirmed && (
+            <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2.5 space-y-2">
+              <div className="flex items-center gap-1.5 text-[11px] text-amber-400 font-medium">
+                <AlertTriangle size={10} />
+                All tasks resolved — enter the measured result to finalize this KR
+              </div>
+              {showConfirmTarget ? (
+                <form onSubmit={handleConfirmTarget} className="flex items-center gap-2">
+                  <input
+                    autoFocus
+                    type="number" step="any"
+                    value={confirmValue}
+                    onChange={(e) => setConfirmValue(e.target.value)}
+                    placeholder="Measured value"
+                    className="w-28 bg-dos-surface border border-dos-border rounded px-2 py-1 text-xs text-dos-text focus:outline-none focus:ring-1 focus:ring-amber-400"
+                  />
+                  {kr.target_unit && <span className="text-[11px] text-dos-muted">{kr.target_unit}</span>}
+                  <button type="submit" className="px-2.5 py-1 bg-amber-500/20 text-amber-300 text-[11px] rounded hover:bg-amber-500/30">
+                    Confirm
+                  </button>
+                  <button type="button" onClick={() => setShowConfirmTarget(false)} className="text-dos-muted hover:text-dos-text">
+                    <X size={11} />
+                  </button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmTarget(true)}
+                  className="text-[11px] px-2.5 py-1 bg-amber-500/20 text-amber-300 rounded hover:bg-amber-500/30"
+                >
+                  Enter result
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Linked tasks */}
           <div>
@@ -273,6 +449,7 @@ function KRRow({ kr, nodes, members, objId, planId, onUpdate }) {
             <div className="space-y-1.5">
               {linkedNodes.map((n) => {
                 const isDone = n.status === 'resolved' || n.workflow_status === 'done';
+                const relevance = kr.task_relevance?.[n.id];
                 return (
                   <div key={n.id} className="flex items-center gap-2.5 text-xs">
                     <div className={`w-2 h-2 rounded-full shrink-0 ${isDone ? 'bg-dos-success' : n.status === 'blocked' ? 'bg-dos-danger' : 'bg-dos-blue'}`} />
@@ -280,6 +457,15 @@ function KRRow({ kr, nodes, members, objId, planId, onUpdate }) {
                       {n.ticket_id && <span className="font-mono text-dos-muted mr-1">{n.ticket_id}</span>}
                       {n.title}
                     </span>
+                    {relevance != null && (
+                      <span
+                        className="text-[10px] font-mono shrink-0"
+                        style={{ color: relevance >= 0.7 ? '#22C55E' : relevance >= 0.4 ? '#F59E0B' : '#9CA3AF' }}
+                        title={`AI relevance: ${Math.round(relevance * 100)}%`}
+                      >
+                        {Math.round(relevance * 100)}%
+                      </span>
+                    )}
                     <button type="button" onClick={() => unlinkNode(n.id)} className="text-dos-muted hover:text-dos-danger transition-colors shrink-0">
                       <X size={10} />
                     </button>
@@ -345,31 +531,48 @@ function KRRow({ kr, nodes, members, objId, planId, onUpdate }) {
 }
 
 // ── Objective Section ─────────────────────────────────────────────────────────
-function ObjectiveSection({ obj, nodes, members, planId, onUpdatePlan, onAddKR, onDeleteObj }) {
+function ObjectiveSection({ obj, nodes, members, planId, onUpdatePlan, onAddKR, onDeleteObj, onRefetch }) {
   const [collapsed, setCollapsed] = useState(false);
   const [addingKR, setAddingKR] = useState(false);
   const [newKRTitle, setNewKRTitle] = useState('');
+  const [newKRMode, setNewKRMode] = useState('completion');
 
   const weightedScore = obj.weighted_score || 0;
   const status = statusLabel(weightedScore);
 
   async function handleAddKR() {
     if (!newKRTitle.trim()) return;
+    const siblingCount = (obj.key_results || []).length;
     const newKR = {
       id: `kr_${Date.now()}`,
       title: newKRTitle.trim(),
       target_value: 1,
       baseline: 0,
       unit: 'tasks',
-      weight: 0.20,
+      weight: siblingCount > 0 ? parseFloat((1 / (siblingCount + 1)).toFixed(4)) : 1,
+      weight_locked: false,
       linked_node_ids: [],
       monthly_snapshots: [],
       dri_id: null,
       due_date: null,
       current_value_override: null,
+      // New fields
+      progress_mode: newKRMode,
+      target_unit: null,
+      target_direction: 'gte',
+      current_value: null,
+      target_confirmed: false,
+      causal_tightness: null,
+      causal_rationale: null,
+      task_relevance: {},
+      progress_pct: 0,
+      effort_pct: 0,
+      metric_pct: null,
+      pending_target_confirmation: false,
     };
     const updatedKRs = [...(obj.key_results || []), newKR];
     setNewKRTitle('');
+    setNewKRMode('completion');
     setAddingKR(false);
     await onAddKR(obj.id, updatedKRs);
   }
@@ -436,6 +639,7 @@ function ObjectiveSection({ obj, nodes, members, planId, onUpdatePlan, onAddKR, 
               objId={obj.id}
               planId={planId}
               onUpdate={handleUpdateKR}
+              onRefetch={onRefetch}
             />
           ))}
 
@@ -446,6 +650,16 @@ function ObjectiveSection({ obj, nodes, members, planId, onUpdatePlan, onAddKR, 
           {/* Add KR */}
           {addingKR ? (
             <div className="flex items-center gap-2 px-4 pt-1">
+              <select
+                value={newKRMode}
+                onChange={(e) => setNewKRMode(e.target.value)}
+                className="bg-dos-surface2 border border-dos-border rounded px-1.5 py-1.5 text-[11px] text-dos-muted focus:outline-none focus:ring-1 focus:ring-dos-accent shrink-0"
+                title="Progress mode"
+              >
+                <option value="completion">By Tasks</option>
+                <option value="metric">By Metric</option>
+                <option value="hybrid">Hybrid</option>
+              </select>
               <input
                 autoFocus
                 className="flex-1 bg-dos-surface2 border border-dos-accent/50 rounded-lg px-3 py-2 text-xs text-dos-text placeholder-dos-muted focus:outline-none focus:ring-1 focus:ring-dos-accent"
@@ -891,6 +1105,7 @@ export default function OKRPlanning() {
                 onUpdatePlan={savePlan}
                 onAddKR={updateObjectiveKRs}
                 onDeleteObj={deleteObjective}
+                onRefetch={refetch}
               />
             ))}
 

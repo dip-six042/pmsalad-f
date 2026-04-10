@@ -26,7 +26,7 @@ const NAV_ITEMS = [
   { label: 'Escalations', path: '/workflow/escalations', icon: EscalationsIcon, section: 'Navigation', requiredWorkspaceRoles: ALL },
   { label: 'Org Chart', path: '/people/org-chart', icon: Users, section: 'Navigation', requiredWorkspaceRoles: ALL },
   { label: 'Teams', path: '/people/teams', icon: Users, section: 'Navigation', requiredWorkspaceRoles: ALL },
-  { label: 'Aurora', path: '/intelligence/assistant', icon: BarChart2, section: 'Navigation', requiredWorkspaceRoles: ALL },
+  { label: 'Carrot 🥕', path: '/intelligence/assistant', icon: BarChart2, section: 'Navigation', requiredWorkspaceRoles: ALL },
   { label: 'Insights', path: '/intelligence/insights', icon: TrendingUp, section: 'Navigation', requiredWorkspaceRoles: LEADERSHIP_WORKSPACE_ROLES },
   { label: 'OKR Impact', path: '/intelligence/okr', icon: Target, section: 'Navigation', requiredWorkspaceRoles: ALL },
   { label: 'Wiki Draft', path: '/intelligence/wiki', icon: BookOpen, section: 'Navigation', requiredWorkspaceRoles: ALL },

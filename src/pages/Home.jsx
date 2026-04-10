@@ -871,7 +871,7 @@ function MeetingReviewCards({ currentUserId }) {
 
 // ── Main Home ──────────────────────────────────────────────────────────────
 export default function Home() {
-  const { data } = useWorkspaceData();
+  const { data, isPending: isBootstrapPending, isFetching: isBootstrapFetching } = useWorkspaceData();
   const { data: health } = useHealthCheck();
   const { currentUserId, openDrawer } = useApp();
   const { workspaceRole } = useWorkspacePersona();
@@ -982,6 +982,26 @@ export default function Home() {
         { label: 'Done (total)',   value: orgResolved,   color: 'text-dos-success', icon: CheckCircle,   linkTo: '/execution/projects' },
         { label: 'Overdue',        value: orgOverdue,    color: 'text-dos-warning', icon: AlertTriangle, linkTo: '/execution/tasks' },
       ];
+
+  if (!data && (isBootstrapPending || isBootstrapFetching)) {
+    return (
+      <div className="p-6 bg-dos-bg min-h-full w-full min-w-0">
+        <div className="w-full max-w-none min-w-0 animate-pulse space-y-5">
+          <div className="rounded-xl border border-dos-border bg-dos-surface p-5">
+            <div className="h-6 w-56 rounded bg-dos-surface2 mb-2" />
+            <div className="h-4 w-72 rounded bg-dos-surface2" />
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            {[1, 2, 3, 4].map((n) => <div key={n} className="h-24 rounded-xl border border-dos-border bg-dos-surface" />)}
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="lg:col-span-2 h-64 rounded-xl border border-dos-border bg-dos-surface" />
+            <div className="h-64 rounded-xl border border-dos-border bg-dos-surface" />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="p-6 bg-dos-bg min-h-full w-full min-w-0">

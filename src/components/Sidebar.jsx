@@ -331,7 +331,7 @@ export default function Sidebar() {
         } catch {
           // non-blocking: local auth user cache might be unavailable
         }
-        await queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+        void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
         setLogoFeedback({ type: 'success', message: 'Logo updated.' });
       } catch {
         setLogoFeedback({ type: 'error', message: 'Could not update logo. Try again.' });

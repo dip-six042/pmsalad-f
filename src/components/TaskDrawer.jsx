@@ -662,10 +662,18 @@ export default function TaskDrawer() {
   const [escalationPrefill, setEscalationPrefill] = useState(null);
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [optimisticStatusByTask, setOptimisticStatusByTask] = useState({});
+  const [statusUpdateError, setStatusUpdateError] = useState('');
   const [showWikiModal, setShowWikiModal] = useState(false);
   const statusMenuRef = useRef(null);
 
-  const node = drawerTaskId ? (data?.tasks || []).find((n) => n.id === drawerTaskId) : null;
+  const rawNode = drawerTaskId ? (data?.tasks || []).find((n) => n.id === drawerTaskId) : null;
+  const node = rawNode
+    ? {
+        ...rawNode,
+        status: optimisticStatusByTask[rawNode.id] ?? rawNode.status,
+      }
+    : null;
   const allNodes = data?.tasks || [];
   const members = data?.team_members || [];
   const meetings = data?.meetings || [];
@@ -826,18 +834,32 @@ export default function TaskDrawer() {
   async function handleStatusChange(newStatus) {
     if (!node || updatingStatus || newStatus === node.status) return;
     if (!(node.owner_id === currentUserId || isWorkspaceOwner)) return;
+    const previousStatus = rawNode?.status ?? node.status;
     // Employees marking done → requires dept-head approval first
     const effectiveStatus = (!canApprove && newStatus === 'resolved') ? 'pending_approval' : newStatus;
     setStatusMenuOpen(false);
+    setStatusUpdateError('');
+    setOptimisticStatusByTask((prev) => ({ ...prev, [node.id]: effectiveStatus }));
     setUpdatingStatus(true);
     try {
       await fetchAuthJSON(`${API}/tasks/${node.id}`, {
         method: 'PATCH',
         body: JSON.stringify({ status: effectiveStatus, user_id: currentUserId }),
       });
-      await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
+      queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] })
+        .finally(() => {
+          setOptimisticStatusByTask((prev) => {
+            const next = { ...prev };
+            delete next[node.id];
+            return next;
+          });
+        });
       closeDrawer();
       navigate('/execution/map');
+    } catch {
+      setOptimisticStatusByTask((prev) => ({ ...prev, [node.id]: previousStatus }));
+      setStatusUpdateError('Could not update status. Reverted.');
+      window.setTimeout(() => setStatusUpdateError(''), 2500);
     } finally {
       setUpdatingStatus(false);
     }
@@ -968,6 +990,67 @@ export default function TaskDrawer() {
         {/* Footer */}
         {node && (
           <div className="px-5 py-4 border-t border-dos-border shrink-0 space-y-2">
+            {/* Status selector — read-only for dept heads (use Approvals / map panel to act) */}
+            <div className="relative" ref={statusMenuRef}>
+              {(hodViewOnly || !canMoveTaskStatus) ? (
+                <div className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-dos-surface2 border border-dos-border text-xs font-medium text-dos-text">
+                  {(() => {
+                    const cfg = STATUS_CONFIG[node.status] || STATUS_CONFIG.pending;
+                    const Icon = cfg.icon;
+                    return <><Icon size={11} className={cfg.color} /><span>{cfg.label}</span></>;
+                  })()}
+                  <span className="ml-auto text-[10px] text-dos-muted">
+                    {hodViewOnly ? 'View only' : 'Assignee/workspace owner only'}
+                  </span>
+                </div>
+              ) : (
+                <>
+                  <button
+                    onClick={() => setStatusMenuOpen((v) => !v)}
+                    disabled={updatingStatus}
+                    className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-dos-surface2 border border-dos-border text-xs font-medium text-dos-text hover:border-dos-muted transition-all disabled:opacity-50"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      {(() => {
+                        const cfg = STATUS_CONFIG[node.status] || STATUS_CONFIG.pending;
+                        const Icon = cfg.icon;
+                        return <><Icon size={11} className={cfg.color} /><span>{updatingStatus ? 'Updating…' : cfg.label}</span></>;
+                      })()}
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      {updatingStatus && <span className="text-[10px] text-dos-muted">Syncing…</span>}
+                      <ChevronDown size={12} className="text-dos-muted" />
+                    </span>
+                  </button>
+                  {statusMenuOpen && (
+                    <div className="absolute bottom-full mb-1 left-0 right-0 bg-dos-surface border border-dos-border rounded-lg shadow-xl overflow-hidden z-10">
+                      {Object.entries(STATUS_CONFIG).filter(([key]) => {
+                        if (key === 'pending_approval' && !canApprove) return false;
+                        return true;
+                      }).map(([key, cfg]) => {
+                        const Icon = cfg.icon;
+                        const displayLabel = (!canApprove && key === 'resolved') ? 'Done (requests approval)' : cfg.label;
+                        return (
+                          <button
+                            key={key}
+                            onClick={() => handleStatusChange(key)}
+                            className={`w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-dos-surface2 transition-colors ${key === node.status ? 'opacity-50 pointer-events-none' : ''}`}
+                          >
+                            <Icon size={11} className={cfg.color} />
+                            <span className={cfg.color}>{displayLabel}</span>
+                            {key === node.status && <span className="ml-auto text-[10px] text-dos-muted">current</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+            {statusUpdateError && (
+              <div className="text-[10px] text-dos-danger px-1">{statusUpdateError}</div>
+            )}
+
             {/* Action buttons */}
             <div className="flex gap-2">
               <Link

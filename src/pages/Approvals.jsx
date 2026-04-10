@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { Clock, CheckCircle, XCircle, ChevronDown, ChevronUp, FileText, RotateCcw, Filter, ExternalLink } from 'lucide-react';
-import { useWorkspaceData, API } from '../data/useWorkspaceData';
+import { useWorkspaceData, API, BOOTSTRAP_QUERY_KEY } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
 import { useApp } from '../context/AppContext';
 import { PageHeader } from '../components/SharedComponents';
@@ -238,8 +238,8 @@ function ApprovalCard({ node, members, currentUserId, workspaceRole, onDecision,
         method: 'PATCH',
         body: JSON.stringify({ status, user_id: currentUserId }),
       });
-      await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
-      await queryClient.invalidateQueries({ queryKey: ['approval-workflow', node.id] });
+      void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+      void queryClient.invalidateQueries({ queryKey: ['approval-workflow', node.id] });
       onDecision?.();
     } catch (e) {
       alert(e instanceof Error ? e.message : 'Update failed');
@@ -262,8 +262,8 @@ function ApprovalCard({ node, members, currentUserId, workspaceRole, onDecision,
         method: 'POST',
         body: JSON.stringify({ actor_id: currentUserId, confirm_name: name }),
       });
-      await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
-      await queryClient.invalidateQueries({ queryKey: ['approval-workflow', node.id] });
+      void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+      void queryClient.invalidateQueries({ queryKey: ['approval-workflow', node.id] });
       onDecision?.();
     } catch (e) {
       alert(e instanceof Error ? e.message : 'Approval failed');
@@ -274,8 +274,8 @@ function ApprovalCard({ node, members, currentUserId, workspaceRole, onDecision,
   }
 
   async function refreshAfterWorkflowChange() {
-    await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
-    await queryClient.invalidateQueries({ queryKey: ['approval-workflow', node.id] });
+    void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+    void queryClient.invalidateQueries({ queryKey: ['approval-workflow', node.id] });
     onDecision?.();
   }
 

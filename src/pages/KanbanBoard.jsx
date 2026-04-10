@@ -12,7 +12,7 @@ import React, { useState, useRef, useCallback, useMemo, useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Plus, Map, LayoutList, Kanban, ChevronDown, Flag, Calendar, User,
+  Plus, Map as MapIcon, LayoutList, Kanban, ChevronDown, Flag, Calendar, User,
   AlertTriangle, CheckCircle, Circle, Clock, Link2, CheckSquare, X,
   Layers, ZoomIn, Filter, Search, Bug, Zap, Star, Package, Sparkles, GitBranch, Info,
 } from 'lucide-react';
@@ -50,6 +50,37 @@ function labelColor(l) {
   let h = 0;
   for (const c of l) h = (h * 31 + c.charCodeAt(0)) & 0xffffffff;
   return LABEL_COLORS[Math.abs(h) % LABEL_COLORS.length];
+}
+
+/**
+ * Merge PATCH /kanban/tasks/:id/status result into the board query cache.
+ * Refetch right after PATCH can still return a pre-persist workspace snapshot from Mongo
+ * (tenant save runs on response finish), which would snap the card back — reconciliation fixes that.
+ */
+function reconcileKanbanBoardAfterDrop(prev, cardId, targetColumnId, cardSnapshot, serverTask) {
+  if (!prev?.columns || !cardId || !targetColumnId) return prev;
+  const targetIdx = prev.columns.findIndex((c) => c.id === targetColumnId);
+  if (targetIdx < 0) return prev;
+
+  const snap = cardSnapshot && typeof cardSnapshot === 'object' ? cardSnapshot : {};
+  const server = serverTask && typeof serverTask === 'object' ? serverTask : {};
+  const merged = {
+    ...snap,
+    ...server,
+    id: cardId,
+    workflow_status: targetColumnId,
+  };
+  merged.subtask_count = (merged.ai_subtasks || []).length;
+  merged.dependency_count = (merged.depends_on || []).length;
+  if (snap.owner != null) merged.owner = snap.owner;
+
+  const columns = prev.columns.map((col) => ({
+    ...col,
+    cards: (Array.isArray(col.cards) ? col.cards : []).filter((c) => c.id !== cardId),
+  }));
+  const targetCol = columns[targetIdx];
+  const cards = [merged, ...targetCol.cards];
+  return { ...prev, columns: columns.map((c, i) => (i === targetIdx ? { ...c, cards } : c)) };
 }
 
 // ── Create ticket modal ───────────────────────────────────────────────────────
@@ -224,7 +255,7 @@ function CreateTicketModal({ projectId, defaultColumn, members, workspaceMembers
 }
 
 // ── Kanban Card ───────────────────────────────────────────────────────────────
-function KanbanCard({ card, onDragStart, onDragEnd, onClick, isDragging, canDrag }) {
+function KanbanCard({ card, onDragStart, onDragEnd, onClick, isDragging, canDrag, isSyncing = false }) {
   const priority = PRIORITY_CONFIG[card.priority] || PRIORITY_CONFIG.medium;
   const TypeIcon = TICKET_TYPE_ICON[card.ticket_type] || TICKET_TYPE_ICON.task;
   const isOverdue = card.due_date && new Date(card.due_date) < new Date() && card.status !== 'resolved';
@@ -324,12 +355,16 @@ function KanbanCard({ card, onDragStart, onDragEnd, onClick, isDragging, canDrag
           {card.story_points}
         </div>
       )}
+      {isSyncing && (
+        <div className="absolute bottom-2 right-2 text-[9px] text-dos-accent bg-dos-accent/10 border border-dos-accent/25 rounded px-1.5 py-0.5">
+        </div>
+      )}
     </div>
   );
 }
 
 // ── Kanban Column ─────────────────────────────────────────────────────────────
-function KanbanColumn({ column, cards, onDrop, onDragOver, onCardDragStart, onCardDragEnd, draggedId, onCardClick, onCreateInColumn, isLast, canMoveCard }) {
+function KanbanColumn({ column, cards, onDrop, onDragOver, onCardDragStart, onCardDragEnd, draggedId, onCardClick, onCreateInColumn, isLast, canMoveCard, syncingCardIds }) {
   const [isDragTarget, setIsDragTarget] = useState(false);
 
   function handleDragOver(e) {
@@ -387,6 +422,7 @@ function KanbanColumn({ column, cards, onDrop, onDragOver, onCardDragStart, onCa
             onClick={onCardClick}
             isDragging={draggedId === card.id}
             canDrag={canMoveCard(card)}
+            isSyncing={syncingCardIds?.has(card.id)}
           />
         ))}
         {cards.length === 0 && (
@@ -573,6 +609,7 @@ export default function KanbanBoard() {
   const [showCompletionReviewModal, setShowCompletionReviewModal] = useState(false);
   const [showDoneBlockedToast, setShowDoneBlockedToast] = useState(false);
   const [showMemberList, setShowMemberList] = useState(false);
+  const [optimisticMoves, setOptimisticMoves] = useState({});
 
   // Bootstrap data
   const { data: bootstrap, isLoading: bootstrapLoading } = useWorkspaceData();
@@ -623,7 +660,7 @@ export default function KanbanBoard() {
       `${API}/kanban/board?project_id=${effectiveProjectId}${selectedSprintId !== 'all' ? `&sprint_id=${selectedSprintId}` : ''}`
     ),
     enabled: !!effectiveProjectId,
-    staleTime: 0,
+    staleTime: 20_000,
   });
 
   // Open task from deep-link: ?task= or legacy ?node=
@@ -641,7 +678,7 @@ export default function KanbanBoard() {
     // Apply search + filters
     return cols.map((col) => ({
       ...col,
-      cards: col.cards.filter((card) => {
+      cards: (Array.isArray(col.cards) ? col.cards : []).filter((card) => {
         // All workspace contributors see all tasks — access is already gated at the workspace level
         if (filterAssignee && card.owner_id !== filterAssignee) return false;
         if (filterType && card.ticket_type !== filterType) return false;
@@ -650,6 +687,31 @@ export default function KanbanBoard() {
       }),
     }));
   }, [boardData, filterAssignee, filterType, searchQuery]);
+  const displayColumns = useMemo(() => {
+    const moves = Object.values(optimisticMoves || {});
+    if (!moves.length) return columns;
+    const next = columns.map((col) => ({ ...col, cards: [...(Array.isArray(col.cards) ? col.cards : [])] }));
+    const byId = new Map(next.map((col, idx) => [col.id, idx]));
+    moves.forEach((mv) => {
+      if (!mv?.cardId || !mv?.targetColumnId) return;
+      const targetIdx = byId.get(mv.targetColumnId);
+      if (targetIdx == null) return;
+      next.forEach((col) => {
+        col.cards = col.cards.filter((c) => c.id !== mv.cardId);
+      });
+      if (mv.card) {
+        next[targetIdx].cards.unshift({
+          ...mv.card,
+          workflow_status: mv.targetColumnId,
+        });
+      }
+    });
+    return next;
+  }, [columns, optimisticMoves]);
+  const syncingCardIds = useMemo(
+    () => new Set(Object.keys(optimisticMoves || {})),
+    [optimisticMoves]
+  );
 
   const sprints = boardData?.sprints || [];
   const currentProject = allProjects.find((p) => String(p.id) === String(effectiveProjectId));
@@ -685,41 +747,68 @@ export default function KanbanBoard() {
   function handleCardDragEnd() {
     setDraggedId(null);
   }
-  async function commitDrop(cardId, targetColumnId, extras = {}) {
-    try {
-      await fetchAuthJSON(`${API}/kanban/tasks/${cardId}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({ workflow_status: targetColumnId, user_id: currentUserId, ...extras }),
+  async function commitDrop(cardId, targetColumnId, extras = {}, cardSnapshot = null) {
+    const statusRes = await fetchAuthJSON(`${API}/kanban/tasks/${cardId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ workflow_status: targetColumnId, user_id: currentUserId, ...extras }),
+    });
+    const serverTask = statusRes?.task;
+    // If a dependency node was requested, create it
+    if (extras.depTitle) {
+      await fetchAuthJSON(`${API}/tasks`, {
+        method: 'POST',
+        body: JSON.stringify({
+          title: extras.depTitle,
+          type: 'external',
+          status: 'pending',
+          owner_id: extras.depOwnerId || null,
+          project_id: effectiveProjectId,
+          depends_on: [],
+          blocking_note: extras.reason || '',
+        }),
       });
-      // If a dependency node was requested, create it
-      if (extras.depTitle) {
-        await fetchAuthJSON(`${API}/tasks`, {
-          method: 'POST',
-          body: JSON.stringify({
-            title: extras.depTitle,
-            type: 'external',
-            status: 'pending',
-            owner_id: extras.depOwnerId || null,
-            project_id: effectiveProjectId,
-            depends_on: [],
-            blocking_note: extras.reason || '',
-          }),
-        });
-      }
-      qc.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
-      refetchBoard();
-    } catch {
-      // ignore
     }
+    void qc.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+    await refetchBoard();
+    const boardKey = ['kanban-board', effectiveProjectId, selectedSprintId];
+    qc.setQueryData(boardKey, (prev) =>
+      reconcileKanbanBoardAfterDrop(prev, cardId, targetColumnId, cardSnapshot, serverTask),
+    );
+  }
+  function runOptimisticDrop({ cardId, fromColumnId, targetColumnId, card, extras = {} }) {
+    if (!cardId || !targetColumnId || fromColumnId === targetColumnId) return;
+    setOptimisticMoves((prev) => ({
+      ...prev,
+      [cardId]: { cardId, fromColumnId, targetColumnId, card },
+    }));
+    const clearOptimistic = () => {
+      setOptimisticMoves((prev) => {
+        const next = { ...prev };
+        delete next[cardId];
+        return next;
+      });
+    };
+    commitDrop(cardId, targetColumnId, extras, card)
+      .then(() => {
+        clearOptimistic();
+      })
+      .catch(async () => {
+        try {
+          await refetchBoard();
+        } finally {
+          clearOptimistic();
+        }
+      });
   }
 
   async function handleDrop(targetColumnId) {
     if (!draggedId || !targetColumnId) return;
+    const cardId = draggedId;
 
-    const prevCol = columns.find((col) => col.cards.some((c) => c.id === draggedId));
+    const prevCol = displayColumns.find((col) => col.cards.some((c) => c.id === cardId));
     if (prevCol?.id === targetColumnId) return; // no-op
 
-    const card = prevCol?.cards.find((c) => c.id === draggedId) || { id: draggedId, title: '' };
+    const card = prevCol?.cards.find((c) => c.id === cardId) || { id: cardId, title: '' };
 
     // Permission: only the assignee or workspace owner can move cards.
     const isAssignee = card.owner_id === currentUserId;
@@ -741,7 +830,7 @@ export default function KanbanBoard() {
 
     // Blocked column → show dependency suggestion modal
     if (targetColumnId === 'blocked') {
-      setPendingDrop({ cardId: draggedId, targetColId: targetColumnId, card });
+      setPendingDrop({ cardId, fromColId: prevCol?.id || null, targetColId: targetColumnId, card });
       setShowBlockedModal(true);
       return;
     }
@@ -755,12 +844,17 @@ export default function KanbanBoard() {
 
     // Mid-stage transitions → show notification modal (code review, ready for QA)
     if (NOTIFY_COLS[targetColumnId]) {
-      setPendingDrop({ cardId: draggedId, targetColId: targetColumnId, card });
+      setPendingDrop({ cardId, fromColId: prevCol?.id || null, targetColId: targetColumnId, card });
       setShowNotifyModal(true);
       return;
     }
 
-    await commitDrop(draggedId, targetColumnId);
+    runOptimisticDrop({
+      cardId,
+      fromColumnId: prevCol?.id || null,
+      targetColumnId,
+      card,
+    });
   }
 
   function handleCreateInColumn(colId) {
@@ -805,10 +899,24 @@ export default function KanbanBoard() {
     return base.slice(0, 10);
   }, [currentProject, members]);
 
+  /** Full roster for @-mentions in ticket comments (not capped like header avatars). */
+  const workspaceMentionCandidates = useMemo(() => {
+    const contributorIds = currentProject?.workspace_contributor_ids || [];
+    const ownerId = currentProject?.owner_id;
+    if (contributorIds.length > 0) {
+      const ids = ownerId && !contributorIds.includes(ownerId)
+        ? [ownerId, ...contributorIds]
+        : contributorIds;
+      return members.filter((m) => ids.includes(m.id));
+    }
+    const stakeholderIds = new Set((currentProject?.stakeholders || []).map((s) => s.member_id));
+    return stakeholderIds.size > 0 ? members.filter((m) => stakeholderIds.has(m.id)) : members;
+  }, [currentProject, members]);
+
   // ── Total stats for header ──────────────────────────────────────────────────
-  const totalCards = columns.reduce((s, col) => s + col.cards.length, 0);
-  const blockedCount = columns.find((c) => c.id === 'blocked')?.cards.length || 0;
-  const doneCount = columns.find((c) => c.id === 'done')?.cards.length || 0;
+  const totalCards = displayColumns.reduce((s, col) => s + col.cards.length, 0);
+  const blockedCount = displayColumns.find((c) => c.id === 'blocked')?.cards.length || 0;
+  const doneCount = displayColumns.find((c) => c.id === 'done')?.cards.length || 0;
   const donePercent = totalCards > 0 ? Math.round((doneCount / totalCards) * 100) : 0;
 
   const isLoading = bootstrapLoading || boardLoading;
@@ -882,7 +990,7 @@ export default function KanbanBoard() {
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium text-dos-muted hover:text-dos-text transition-colors"
                 title="My project map"
               >
-                <Map size={12} /> My Map
+                <MapIcon size={12} /> My Map
               </Link>
             </div>
 
@@ -897,7 +1005,7 @@ export default function KanbanBoard() {
             </button>
 
             {/* Edit column names — org / workspace admins */}
-            {canRenameColumns && columns.length > 0 && (
+            {canRenameColumns && displayColumns.length > 0 && (
               <button
                 type="button"
                 onClick={() => setShowEditColumns(true)}
@@ -958,7 +1066,7 @@ export default function KanbanBoard() {
                 </div>
                 <div className="py-1 max-h-60 overflow-y-auto">
                   {workspaceMembers.map((m) => {
-                    const myCards = columns.flatMap((c) => c.cards).filter((card) => card.owner_id === m.id);
+                    const myCards = displayColumns.flatMap((c) => c.cards).filter((card) => card.owner_id === m.id);
                     const blocked = myCards.filter((c) => c.status === 'blocked' || c.workflow_status === 'blocked').length;
                     return (
                       <button
@@ -1115,7 +1223,7 @@ export default function KanbanBoard() {
             className="flex h-full items-stretch gap-1.5 px-2 py-2"
             style={{ background: 'transparent' }}
           >
-            {columns.map((col, idx) => (
+            {displayColumns.map((col, idx) => (
               <KanbanColumn
                 key={col.id}
                 column={col}
@@ -1127,8 +1235,9 @@ export default function KanbanBoard() {
                 draggedId={draggedId}
                 onCardClick={handleCardClick}
                 onCreateInColumn={handleCreateInColumn}
-                isLast={idx === columns.length - 1}
+                isLast={idx === displayColumns.length - 1}
                 canMoveCard={(card) => card.owner_id === currentUserId || isWorkspaceOwner}
+                syncingCardIds={syncingCardIds}
               />
             ))}
           </div>
@@ -1136,7 +1245,7 @@ export default function KanbanBoard() {
       ) : (
         <div className="flex-1 overflow-auto p-4">
           <div className="bg-dos-surface border border-dos-border rounded-xl overflow-hidden">
-            <ListView columns={columns} members={members} onCardClick={handleCardClick} />
+            <ListView columns={displayColumns} members={members} onCardClick={handleCardClick} />
           </div>
         </div>
       )}
@@ -1158,6 +1267,7 @@ export default function KanbanBoard() {
         <TicketDetailPanel
           nodeId={selectedNodeId}
           members={members}
+          mentionCandidates={workspaceMentionCandidates}
           currentUserId={currentUserId}
           isWorkspaceOwner={isWorkspaceOwner}
           workflowColumns={boardData?.columns}
@@ -1165,7 +1275,7 @@ export default function KanbanBoard() {
         />
       )}
 
-      {showEditColumns && columns.length > 0 && (
+      {showEditColumns && displayColumns.length > 0 && (
         <EditColumnsModal
           columns={boardData.columns}
           projectId={effectiveProjectId}
@@ -1186,14 +1296,25 @@ export default function KanbanBoard() {
           }}
           onSkip={() => {
             setShowBlockedModal(false);
-            commitDrop(pendingDrop.cardId, pendingDrop.targetColId);
+            runOptimisticDrop({
+              cardId: pendingDrop.cardId,
+              fromColumnId: pendingDrop.fromColId,
+              targetColumnId: pendingDrop.targetColId,
+              card: pendingDrop.card,
+            });
             setPendingDrop(null);
           }}
           onConfirm={({ reason, createDep, depTitle, depOwnerId }) => {
             setShowBlockedModal(false);
-            commitDrop(pendingDrop.cardId, pendingDrop.targetColId, {
-              blocking_note: reason,
-              ...(createDep && depTitle ? { depTitle, depOwnerId } : {}),
+            runOptimisticDrop({
+              cardId: pendingDrop.cardId,
+              fromColumnId: pendingDrop.fromColId,
+              targetColumnId: pendingDrop.targetColId,
+              card: pendingDrop.card,
+              extras: {
+                blocking_note: reason,
+                ...(createDep && depTitle ? { depTitle, depOwnerId } : {}),
+              },
             });
             setPendingDrop(null);
           }}
@@ -1213,12 +1334,23 @@ export default function KanbanBoard() {
           }}
           onSkip={() => {
             setShowNotifyModal(false);
-            commitDrop(pendingDrop.cardId, pendingDrop.targetColId);
+            runOptimisticDrop({
+              cardId: pendingDrop.cardId,
+              fromColumnId: pendingDrop.fromColId,
+              targetColumnId: pendingDrop.targetColId,
+              card: pendingDrop.card,
+            });
             setPendingDrop(null);
           }}
           onConfirm={(recipientIds) => {
             setShowNotifyModal(false);
-            commitDrop(pendingDrop.cardId, pendingDrop.targetColId, { notify_user_ids: recipientIds });
+            runOptimisticDrop({
+              cardId: pendingDrop.cardId,
+              fromColumnId: pendingDrop.fromColId,
+              targetColumnId: pendingDrop.targetColId,
+              card: pendingDrop.card,
+              extras: { notify_user_ids: recipientIds },
+            });
             setPendingDrop(null);
           }}
         />
@@ -1235,7 +1367,7 @@ export default function KanbanBoard() {
           }}
           onConfirm={() => {
             setShowCompletionReviewModal(false);
-            commitDrop(pendingDrop.cardId, pendingDrop.targetColId);
+            commitDrop(pendingDrop.cardId, pendingDrop.targetColId, {}, pendingDrop.card);
             setPendingDrop(null);
           }}
         />

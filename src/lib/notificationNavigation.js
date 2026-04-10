@@ -3,6 +3,56 @@ export const OPEN_TASK_STORAGE_KEY = 'dos:open_task';
 /** @deprecated use OPEN_TASK_STORAGE_KEY */
 export const OPEN_NODE_STORAGE_KEY = OPEN_TASK_STORAGE_KEY;
 
+const TYPE_SOURCE_LABELS = {
+  approval: 'Approval',
+  comment: 'Comment',
+  comment_reply: 'Reply',
+  mention: 'Mention',
+  nudge: 'Nudge',
+  escalation_warning: 'Escalation',
+  assignment: 'Assignment',
+  meeting_review: 'Meeting',
+  dependency_unblocked: 'Dependency',
+  submitter_note: 'Submitter note',
+  workspace_added: 'Workspace',
+  workspace_invite: 'Workspace',
+};
+
+/**
+ * Secondary line for notification list: kind · workspace · actor
+ * @param {object} notification
+ * @param {{ team_members?: array, projects?: array }} ctx
+ */
+export function formatNotificationSource(notification, ctx = {}) {
+  const team_members = ctx.team_members ?? [];
+  const projects = ctx.projects ?? [];
+  const type = String(notification?.type ?? '').trim().toLowerCase();
+  const kind =
+    TYPE_SOURCE_LABELS[type] ||
+    (type ? type.replace(/_/g, ' ') : 'Notification');
+  const bits = [kind];
+
+  const pid = notification?.project_id;
+  if (pid) {
+    const wsName = notification?.workspace_name;
+    if (wsName) bits.push(wsName);
+    else {
+      const pr = projects.find((p) => p.id === pid);
+      const metaName = pr?.workspace_meta?.name || pr?.workspace?.name;
+      if (metaName) bits.push(metaName);
+      else if (pr?.name) bits.push(pr.name);
+    }
+  }
+
+  const fromId = notification?.from_user_id;
+  if (fromId) {
+    const m = team_members.find((t) => t.id === fromId);
+    if (m?.name) bits.push(m.name);
+  }
+
+  return bits.join(' · ');
+}
+
 export function resolveProjectIdForTask(taskId, tasks, projects) {
   const t = tasks?.find((n) => n.id === taskId);
   if (t?.project_id) return t.project_id;
@@ -25,6 +75,18 @@ export function getNotificationTarget(notification, ctx = {}) {
   const task = node_id ? tasks.find((n) => n.id === node_id) : null;
   const projectId = node_id ? resolveProjectIdForTask(node_id, tasks, projects) : null;
 
+  if (type === 'workspace_added' || type === 'workspace_invite') {
+    const pid = notification.project_id;
+    if (pid) {
+      return {
+        path: '/execution/kanban',
+        search: `?project_id=${encodeURIComponent(pid)}`,
+        projectId: pid,
+      };
+    }
+    return { path: '/execution/kanban', projectId: null };
+  }
+
   if (!node_id) {
     if (type === 'approval') return { path: '/workflow/approvals' };
     if (type === 'nudge' || type === 'dependency_unblocked') return { path: '/execution/map' };
@@ -41,7 +103,7 @@ export function getNotificationTarget(notification, ctx = {}) {
     };
   }
 
-  if (type === 'comment') {
+  if (type === 'comment' || type === 'mention' || type === 'comment_reply') {
     return {
       path: '/execution/map',
       openTask: { taskId: node_id, projectId },

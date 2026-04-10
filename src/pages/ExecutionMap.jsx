@@ -13,9 +13,8 @@ import '@xyflow/react/dist/style.css';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Filter, AlertTriangle, Clock, CheckCircle, Circle, Plus, X, Home, ChevronDown, RotateCcw, ChevronsRight, PenLine, ArrowLeft, Sparkles, MapPin, PanelRight, Bell, Mail } from 'lucide-react';
-import { apiPost, API } from '../data/useWorkspaceData';
+import { apiPost, API, useWorkspaceData, BOOTSTRAP_QUERY_KEY } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
-import { useWorkspaceData } from '../data/useWorkspaceData';
 import { useApp } from '../context/AppContext';
 import { usePageState } from '../data/usePageState';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
@@ -772,7 +771,7 @@ function WhiteboardWidget() {
           }),
         })
       ));
-      await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
+      void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
       queryClient.invalidateQueries({ queryKey: ['projects', currentUserId] });
       setPushedCount(approved.length);
       setStep('success');
@@ -1498,7 +1497,7 @@ function ExecutionMapInner() {
       fetchAuthJSON(`${API}/tasks/${targetId}`, {
         method: 'PATCH',
         body: JSON.stringify({ depends_on: updated }),
-      }).then(() => queryClient.invalidateQueries({ queryKey: ['bootstrap'] }))
+      }).then(() => { void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] }); })
         .catch((err) => console.error('Failed to remove connection:', err));
     }
   }, [mapReadOnly, allNodes, queryClient]);
@@ -1601,7 +1600,7 @@ function ExecutionMapInner() {
       fetchAuthJSON(`${API}/tasks/${connection.target}`, {
         method: 'PATCH',
         body: JSON.stringify({ depends_on: merged }),
-      }).then(() => queryClient.invalidateQueries({ queryKey: ['bootstrap'] }))
+      }).then(() => { void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] }); })
         .catch((err) => console.error('Failed to persist connection:', err));
     }
   }, [setEdges, handleInsertBetween, handleDeleteEdge, mapReadOnly, allNodes, queryClient]);
@@ -1619,12 +1618,12 @@ function ExecutionMapInner() {
   // ── Dept-head approval actions ───────────────────────────────────────────
   async function handleApproveNode(nodeId) {
     await fetchAuthJSON(`${API}/tasks/${nodeId}`, { method: 'PATCH', body: JSON.stringify({ status: 'resolved' }) });
-    await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
+    void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
   }
 
   async function handleRejectNode(nodeId) {
     await fetchAuthJSON(`${API}/tasks/${nodeId}`, { method: 'PATCH', body: JSON.stringify({ status: 'in_progress' }) });
-    await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
+    void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
   }
 
   // ── Handle modal confirm ──────────────────────────────────────────────────
@@ -1750,7 +1749,7 @@ function ExecutionMapInner() {
       }
 
       // Refresh data so NodeDrawer can find the real node
-      await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
+      void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
       queryClient.invalidateQueries({ queryKey: ['projects', currentUserId] });
 
       // If the node was added without an explicit connection context (standalone toolbar add),
@@ -1762,7 +1761,7 @@ function ExecutionMapInner() {
             if (result?.applied?.length > 0) {
               // AI connected the node — remove it from standalone list and refresh
               setSkipRootIds((prev) => prev.filter((id) => id !== node.id));
-              await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
+              void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
             }
           } catch {
             // Non-critical — node stays standalone if AI placement fails
@@ -1860,7 +1859,7 @@ function ExecutionMapInner() {
                     body: JSON.stringify({ project_id: selectedProjectId }),
                   });
                   clearCurrentPositions();
-                  await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
+                  void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
                 } catch { /* non-critical */ } finally {
                   setReanalyzingDAG(false);
                 }
@@ -2144,9 +2143,16 @@ function MapLoading() {
   const canvasBg = cssVar('--dos-canvas-bg') || '#0B0E14';
   return (
     <div className="flex-1 flex items-center justify-center" style={{ background: canvasBg }}>
-      <div className="text-center space-y-3">
-        <div className="w-8 h-8 border-2 border-dos-accent/30 border-t-dos-accent rounded-full animate-spin mx-auto" />
-        <div className="text-xs text-dos-muted">Loading project graph…</div>
+      <div className="w-full max-w-5xl px-6">
+        <div className="rounded-xl border border-dos-border bg-dos-surface/70 p-5 animate-pulse">
+          <div className="h-5 w-48 rounded bg-dos-surface2 mb-4" />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
+            <div className="h-10 rounded bg-dos-surface2" />
+            <div className="h-10 rounded bg-dos-surface2" />
+            <div className="h-10 rounded bg-dos-surface2" />
+          </div>
+          <div className="h-[360px] rounded-lg bg-dos-surface2 border border-dos-border" />
+        </div>
       </div>
     </div>
   );
@@ -2157,19 +2163,20 @@ export default function ExecutionMap() {
   const { selectedProjectId, setSelectedProjectId } = useApp();
   const { data } = useWorkspaceData();
   const location = useLocation();
-  const params = new URLSearchParams(location.search);
-  const fromWorkspace = params.get('from') === 'workspace';
+  const fromWorkspace = new URLSearchParams(location.search).get('from') === 'workspace';
 
   // If ?project_id= is provided (e.g. from "View in graph" button), pre-select that project
   useEffect(() => {
+    const params = new URLSearchParams(location.search);
     const pid = params.get('project_id');
     if (pid) setSelectedProjectId(pid);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [location.search, setSelectedProjectId]);
 
   useEffect(() => {
     if (!data?.projects?.length) return;
+    const params = new URLSearchParams(location.search);
     const allProjects = data.projects;
-    const selected = allProjects.find((p) => p.id === selectedProjectId);
+    const selected = allProjects.find((p) => String(p.id) === String(selectedProjectId));
     if (!selected) {
       setSelectedProjectId(allProjects[0].id);
       return;
@@ -2179,7 +2186,7 @@ export default function ExecutionMap() {
       const next = allProjects.find((p) => p.has_workspace) || allProjects[0];
       setSelectedProjectId(next.id);
     }
-  }, [data?.projects, selectedProjectId, setSelectedProjectId, params]);
+  }, [data?.projects, selectedProjectId, setSelectedProjectId, location.search]);
 
   // Key forces a full ReactFlow remount when:
   // 1. Data first loads (prevents fitView on empty canvas)

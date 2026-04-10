@@ -24,7 +24,7 @@ import {
   deleteOrgMember,
   postOrgMemberPasswordRecovery,
 } from '../../lib/orgAdminApi';
-import { useWorkspaceData } from '../../data/useWorkspaceData';
+import { useWorkspaceData, BOOTSTRAP_QUERY_KEY } from '../../data/useWorkspaceData';
 import { getEffectiveTenantSlug, getAccessToken } from '../../lib/apiClient';
 import DestructiveConfirmDialog from '../DestructiveConfirmDialog';
 
@@ -135,7 +135,7 @@ export default function SettingsOrganization() {
 
   const invalidateAll = () => {
     queryClient.invalidateQueries({ queryKey: ['org-overview'] });
-    queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
+    queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
   };
 
   const copyText = useCallback(async (text, ackKey) => {
@@ -785,7 +785,7 @@ function MemberRow({
       if (!tierLocked) body.rbac_tier = rbac_tier;
       await patchOrgMember(member.id, body);
       onSaved();
-      queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
+      queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Save failed');
     } finally {
@@ -805,7 +805,7 @@ function MemberRow({
         onPasswordRecovered(em, tp);
       }
       setRecoveryOpen(false);
-      queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
+      queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Password recovery failed');
     } finally {
@@ -820,7 +820,7 @@ function MemberRow({
       await deleteOrgMember(member.id);
       setRemoveOpen(false);
       onSaved();
-      queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
+      queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Remove failed');
     } finally {

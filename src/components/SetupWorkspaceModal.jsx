@@ -6,6 +6,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { X, Upload, Check, ChevronRight, ChevronLeft } from 'lucide-react';
 import { API, useWorkspaceData } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
+import { useApp } from '../context/AppContext';
 
 const AVATAR_EMOJIS = ['⚙️','🚀','📊','💡','🎯','🔧','📱','🌐','🔐','📋','⚡','🧠','💼','📣','🔬','🏗️'];
 const AVATAR_COLORS = ['#6C5CE7','#3B82F6','#22C55E','#F59E0B','#EF4444','#EC4899','#64748B'];
@@ -97,6 +98,7 @@ function initTriggerConfig(templateId, memberIds = []) {
 }
 
 export default function SetupWorkspaceModal({ projectId, project, onClose, onSuccess }) {
+  const { currentUserId } = useApp();
   const { data: bootstrap } = useWorkspaceData();
   const avatarInputRef = useRef(null);
   const [wsStep, setWsStep] = useState(1);
@@ -196,6 +198,7 @@ export default function SetupWorkspaceModal({ projectId, project, onClose, onSuc
           column_labels: columnLabels,
           contributor_ids: wsContributors,
           trigger_config: triggerConfig,
+          user_id: currentUserId || undefined,
         }),
       });
       onSuccess();

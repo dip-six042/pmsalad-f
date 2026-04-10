@@ -23,7 +23,7 @@ import {
   Plus, Lock, ArrowRight, ThumbsUp, ThumbsDown, HelpCircle, GitBranch,
   Filter, Calendar, Video, Users, BarChart2, Network, ChevronDown,
 } from 'lucide-react';
-import { useWorkspaceData, useHealthCheck } from '../data/useWorkspaceData';
+import { useWorkspaceData, useHealthCheck, BOOTSTRAP_QUERY_KEY } from '../data/useWorkspaceData';
 import { useApp } from '../context/AppContext';
 import { PageHeader } from '../components/SharedComponents';
 import ClockWidget from '../components/ClockWidget';
@@ -916,9 +916,8 @@ export default function MyTasks() {
   const visibleBlocked     = sorted.filter(n => n.type !== 'approval_gate' && n.status === 'blocked');
   const visibleRemaining   = sorted.filter(n => n.type !== 'approval_gate' && n.status !== 'blocked');
 
-  async function refreshAfterMutation() {
-    await refetch();
-    await queryClient.refetchQueries({ queryKey: ['bootstrap'] });
+  function refreshAfterMutation() {
+    void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
     queryClient.invalidateQueries({ queryKey: ['projects'] });
   }
 
@@ -961,7 +960,7 @@ export default function MyTasks() {
         delete next[nodeId];
         return next;
       });
-      await refreshAfterMutation();
+      refreshAfterMutation();
     } catch (e) {
       console.error('MyTasks status update failed', e);
     }
@@ -971,7 +970,7 @@ export default function MyTasks() {
     setPersonalTasks(prev => [{ ...task, owner_id: currentUserId }, ...prev]);
     setShowAddForm(false);
     void refetch();
-    void queryClient.refetchQueries({ queryKey: ['bootstrap'] });
+    void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
   }
 
   const hasAssignedApprovals = approvalItems.length > 0;

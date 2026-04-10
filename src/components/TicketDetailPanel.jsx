@@ -19,14 +19,50 @@ import LinkedKeyResultsBlock from './LinkedKeyResultsBlock';
 import WikiDraftModal, { hasWikiContent } from './WikiDraftModal';
 
 // ── Config ────────────────────────────────────────────────────────────────────
-const WORKFLOW_COLUMNS = [
-  { id: 'todo',                 label: 'To Do',             color: '#6B7280' },
-  { id: 'in_progress',          label: 'In Progress',       color: '#3B82F6' },
-  { id: 'blocked',              label: 'Blocked',           color: '#EF4444' },
-  { id: 'code_review',          label: 'Code Review',       color: '#8B5CF6' },
-  { id: 'ready_for_qa',         label: 'Ready for QA',      color: '#14B8A6' },
-  { id: 'ready_for_deployment', label: 'Ready for Deploy',  color: '#F59E0B' },
-  { id: 'done',                 label: 'Done',              color: '#22C55E' },
+// Comprehensive fallback covering every column ID across all workspace templates.
+// Used when no per-workspace column config is available.
+const WORKFLOW_COLUMNS_FALLBACK = [
+  // Engineering
+  { id: 'todo',                  label: 'To Do',            color: '#6B7280' },
+  { id: 'in_progress',           label: 'In Progress',      color: '#3B82F6' },
+  { id: 'blocked',               label: 'Blocked',          color: '#EF4444' },
+  { id: 'code_review',           label: 'Code Review',      color: '#8B5CF6' },
+  { id: 'ready_for_qa',          label: 'Ready for QA',     color: '#14B8A6' },
+  { id: 'ready_for_deployment',  label: 'Ready for Deploy', color: '#F59E0B' },
+  { id: 'done',                  label: 'Done',             color: '#22C55E' },
+  // Sales
+  { id: 'backlog',               label: 'Backlog',          color: '#6B7280' },
+  { id: 'prospecting',           label: 'Prospecting',      color: '#3B82F6' },
+  { id: 'qualified',             label: 'Qualified',        color: '#8B5CF6' },
+  { id: 'proposal',              label: 'Proposal',         color: '#F59E0B' },
+  { id: 'negotiating',           label: 'Negotiating',      color: '#F97316' },
+  { id: 'closed_won',            label: 'Closed Won',       color: '#22C55E' },
+  { id: 'closed_lost',           label: 'Closed Lost',      color: '#EF4444' },
+  // Marketing
+  { id: 'ideas',                 label: 'Ideas',            color: '#6B7280' },
+  { id: 'planning',              label: 'Planning',         color: '#3B82F6' },
+  { id: 'in_production',         label: 'In Production',    color: '#8B5CF6' },
+  { id: 'in_review',             label: 'In Review',        color: '#F59E0B' },
+  { id: 'scheduled',             label: 'Scheduled',        color: '#14B8A6' },
+  { id: 'published',             label: 'Published',        color: '#22C55E' },
+  // Operations
+  { id: 'submitted',             label: 'Submitted',        color: '#6B7280' },
+  { id: 'pending_info',          label: 'Pending Info',     color: '#EF4444' },
+  { id: 'pending_sign_off',      label: 'Pending Sign-off', color: '#F59E0B' },
+  { id: 'approved',              label: 'Approved',         color: '#22C55E' },
+  { id: 'rejected',              label: 'Rejected',         color: '#EF4444' },
+  // Product
+  { id: 'discovery',             label: 'Discovery',        color: '#6B7280' },
+  { id: 'in_design',             label: 'In Design',        color: '#8B5CF6' },
+  { id: 'in_development',        label: 'In Development',   color: '#F59E0B' },
+  // Data / ML
+  { id: 'exploration',           label: 'Exploration',      color: '#3B82F6' },
+  { id: 'development',           label: 'Development',      color: '#8B5CF6' },
+  { id: 'testing',               label: 'Testing',          color: '#F59E0B' },
+  { id: 'peer_review',           label: 'Peer Review',      color: '#14B8A6' },
+  { id: 'deployed',              label: 'Deployed',         color: '#22C55E' },
+  // General
+  { id: 'pending_review',        label: 'Pending Review',   color: '#F59E0B' },
 ];
 
 const PRIORITY_CONFIG = {
@@ -56,8 +92,9 @@ function labelColor(label) {
 }
 
 
-function WorkflowBadge({ wf }) {
-  const cfg = WORKFLOW_COLUMNS.find((c) => c.id === wf);
+function WorkflowBadge({ wf, columns }) {
+  const list = columns?.length ? columns : WORKFLOW_COLUMNS_FALLBACK;
+  const cfg = list.find((c) => c.id === wf);
   if (!cfg) return null;
   return (
     <span style={{ background: `${cfg.color}1a`, color: cfg.color, border: `1px solid ${cfg.color}40`, borderRadius: 6, padding: '2px 8px', fontSize: 11, fontWeight: 600 }}>
@@ -224,7 +261,7 @@ function SubtaskRow({ subtask, members, onToggle }) {
 }
 
 // ── Main panel ────────────────────────────────────────────────────────────────
-export default function TicketDetailPanel({ nodeId, members, onClose, currentUserId, isWorkspaceOwner = false }) {
+export default function TicketDetailPanel({ nodeId, members, onClose, currentUserId, isWorkspaceOwner = false, workflowColumns }) {
   const qc = useQueryClient();
   const { data: bootstrap } = useWorkspaceData();
   const okrPlans = bootstrap?.okr_plans || [];
@@ -260,6 +297,20 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
   const [showInferencePopover, setShowInferencePopover] = useState(false);
   const [confirmingInference, setConfirmingInference] = useState(false);
   const fileInputRef = useRef(null);
+
+  // Derive the correct workflow columns for this ticket's workspace:
+  // 1. Explicit columns passed from KanbanBoard (boardData.columns) — most accurate
+  // 2. Per-project columns from bootstrap (workspace_workflow_columns added in API)
+  // 3. Comprehensive fallback covering all template column IDs
+  const activeColumns = (() => {
+    if (workflowColumns?.length) return workflowColumns;
+    const projId = data?.node?.project_id;
+    if (projId) {
+      const proj = (bootstrap?.projects || []).find((p) => p.id === projId);
+      if (proj?.workspace_workflow_columns?.length) return proj.workspace_workflow_columns;
+    }
+    return WORKFLOW_COLUMNS_FALLBACK;
+  })();
 
   const MAX_ATTACHMENTS = 5;
 
@@ -633,12 +684,12 @@ export default function TicketDetailPanel({ nodeId, members, onClose, currentUse
                   onClick={() => setShowStatusMenu((v) => !v)}
                   className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-dos-surface2 border border-dos-border hover:border-dos-accent/50 transition-colors text-xs"
                 >
-                  <WorkflowBadge wf={node.workflow_status || 'todo'} />
+                  <WorkflowBadge wf={node.workflow_status || 'todo'} columns={activeColumns} />
                   <ChevronDown size={10} className="text-dos-muted" />
                 </button>
                 {showStatusMenu && (
                   <div className="absolute top-full mt-1 left-0 z-50 bg-dos-surface border border-dos-border rounded-xl shadow-xl py-1 min-w-44">
-                    {WORKFLOW_COLUMNS.filter((col) => isWorkspaceOwner || !DONE_COLS.has(col.id)).map((col) => (
+                    {activeColumns.filter((col) => isWorkspaceOwner || !DONE_COLS.has(col.id)).map((col) => (
                       <button
                         key={col.id}
                         type="button"

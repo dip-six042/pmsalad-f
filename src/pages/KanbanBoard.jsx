@@ -911,7 +911,7 @@ export default function KanbanBoard() {
             {/* Create button — all workspace members can create tasks */}
             <button
               type="button"
-              onClick={() => { setCreateDefaultColumn('todo'); setShowCreateModal(true); }}
+              onClick={() => { setCreateDefaultColumn(columns[0]?.id || 'todo'); setShowCreateModal(true); }}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-dos-accent text-white rounded-lg text-xs font-medium hover:bg-dos-accent/90 transition-colors"
             >
               <Plus size={12} /> Create
@@ -1160,6 +1160,7 @@ export default function KanbanBoard() {
           members={members}
           currentUserId={currentUserId}
           isWorkspaceOwner={isWorkspaceOwner}
+          workflowColumns={boardData?.columns}
           onClose={() => setSelectedNodeId(null)}
         />
       )}

@@ -51,7 +51,6 @@ const NAV = [
     label: 'People',
     items: [
       { label: 'Org Chart', path: '/people/org-chart', icon: Users, requiredWorkspaceRoles: ALL },
-      { label: 'OKR Impact', path: '/people/okr-impact', icon: Target, requiredWorkspaceRoles: ALL },
     ],
   },
   {

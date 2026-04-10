@@ -9,6 +9,7 @@ import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
 import { WORKSPACE_ROLE, ORG_FULL_ACCESS_ROLES } from '../lib/workspaceRole';
 import ProjectContentPanel from '../components/ProjectContentPanel';
 import ProjectOKRTab from '../components/ProjectOKRTab';
+import ProjectPRDTab from '../components/ProjectPRDTab';
 import { useTerminology } from '../hooks/useTerminology';
 import SetupWorkspaceModal from '../components/SetupWorkspaceModal';
 import WorkspaceSettingsModal from '../components/WorkspaceSettingsModal';
@@ -37,7 +38,7 @@ const NODE_STATUS_CONFIG = {
   pending:            { icon: Circle,        color: 'text-dos-muted',   bg: 'bg-dos-muted/8'   },
 };
 
-const TABS = ['Overview', 'Tasks', 'Content', 'OKR Planning'];
+const TABS = ['Overview', 'Tasks', 'Content', 'OKR Planning', 'PRD/TRD'];
 
 function OverviewTab({ project, members }) {
   const owner = members.find((m) => m.id === project.owner_id);
@@ -546,6 +547,7 @@ export default function ProjectDetail() {
         {activeTab === 'Tasks'        && <TasksTab nodes={project.tasks || []} members={members} openDrawer={openDrawer} projectId={id} />}
         {activeTab === 'Content'      && <ProjectContentPanel projectId={id} />}
         {activeTab === 'OKR Planning' && <ProjectOKRTab project={project} />}
+        {activeTab === 'PRD/TRD'      && <ProjectPRDTab projectId={id} project={project} />}
       </div>
 
       {showWorkspaceModal && (

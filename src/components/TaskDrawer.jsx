@@ -968,61 +968,6 @@ export default function TaskDrawer() {
         {/* Footer */}
         {node && (
           <div className="px-5 py-4 border-t border-dos-border shrink-0 space-y-2">
-            {/* Status selector — read-only for dept heads (use Approvals / map panel to act) */}
-            <div className="relative" ref={statusMenuRef}>
-              {(hodViewOnly || !canMoveTaskStatus) ? (
-                <div className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-dos-surface2 border border-dos-border text-xs font-medium text-dos-text">
-                  {(() => {
-                    const cfg = STATUS_CONFIG[node.status] || STATUS_CONFIG.pending;
-                    const Icon = cfg.icon;
-                    return <><Icon size={11} className={cfg.color} /><span>{cfg.label}</span></>;
-                  })()}
-                  <span className="ml-auto text-[10px] text-dos-muted">
-                    {hodViewOnly ? 'View only' : 'Assignee/workspace owner only'}
-                  </span>
-                </div>
-              ) : (
-                <>
-                  <button
-                    onClick={() => setStatusMenuOpen((v) => !v)}
-                    disabled={updatingStatus}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-dos-surface2 border border-dos-border text-xs font-medium text-dos-text hover:border-dos-muted transition-all disabled:opacity-50"
-                  >
-                    <span className="flex items-center gap-1.5">
-                      {(() => {
-                        const cfg = STATUS_CONFIG[node.status] || STATUS_CONFIG.pending;
-                        const Icon = cfg.icon;
-                        return <><Icon size={11} className={cfg.color} /><span>{updatingStatus ? 'Updating…' : cfg.label}</span></>;
-                      })()}
-                    </span>
-                    <ChevronDown size={12} className="text-dos-muted" />
-                  </button>
-                  {statusMenuOpen && (
-                    <div className="absolute bottom-full mb-1 left-0 right-0 bg-dos-surface border border-dos-border rounded-lg shadow-xl overflow-hidden z-10">
-                      {Object.entries(STATUS_CONFIG).filter(([key]) => {
-                        if (key === 'pending_approval' && !canApprove) return false;
-                        return true;
-                      }).map(([key, cfg]) => {
-                        const Icon = cfg.icon;
-                        const displayLabel = (!canApprove && key === 'resolved') ? 'Done (requests approval)' : cfg.label;
-                        return (
-                          <button
-                            key={key}
-                            onClick={() => handleStatusChange(key)}
-                            className={`w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-dos-surface2 transition-colors ${key === node.status ? 'opacity-50 pointer-events-none' : ''}`}
-                          >
-                            <Icon size={11} className={cfg.color} />
-                            <span className={cfg.color}>{displayLabel}</span>
-                            {key === node.status && <span className="ml-auto text-[10px] text-dos-muted">current</span>}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-
             {/* Action buttons */}
             <div className="flex gap-2">
               <Link

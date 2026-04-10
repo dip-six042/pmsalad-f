@@ -136,24 +136,40 @@ function EmptySlate({ message }) {
 }
 
 // ── My Tasks ───────────────────────────────────────────────────────────────
-function MyQueue({ tasks, members, okrPlans, openDrawer, currentUserId, allTasks }) {
+function MyQueue({ tasks, members, okrPlans, openDrawer, currentUserId, currentUser, allTasks }) {
   const resolveAll = allTasks || tasks;
 
-  // Build set of my task IDs that another user's task depends on (those belong in "Others Depend on Me")
-  const blockedByMe = useMemo(() => {
+  // Tasks blocked by a genuinely different person (different email = different real user)
+  // should appear in "Others Depend on Me" only, not here.
+  const blockedByRealOthers = useMemo(() => {
     const set = new Set();
+    const myEmail = currentUser?.email?.toLowerCase() || null;
     resolveAll.forEach((n) => {
-      if (n.owner_id === currentUserId) return; // skip my own nodes
-      (n.depends_on || []).forEach((id) => set.add(id));
+      if (n.owner_id === currentUserId) return;
+      (n.depends_on || []).forEach((depId) => {
+        const myTask = resolveAll.find((x) => x.id === depId && x.owner_id === currentUserId);
+        if (!myTask) return;
+        const waiter = (members || []).find((m) => m.id === n.owner_id);
+        const waiterEmail = waiter?.email?.toLowerCase() || null;
+        // Only exclude from My Tasks when we're certain it's a different person:
+        // both emails known and they differ. Unknown email → keep in My Tasks.
+        const isRealOther = !!(myEmail && waiterEmail && waiterEmail !== myEmail);
+        if (isRealOther) set.add(myTask.id);
+      });
     });
     return set;
-  }, [resolveAll, currentUserId]);
+  }, [resolveAll, currentUserId, currentUser, members]);
 
   const myTasks = tasks.filter((n) =>
     n.owner_id === currentUserId &&
     n.status !== 'resolved' &&
-    !blockedByMe.has(n.id)  // exclude tasks I own that are blocking someone else
+    !blockedByRealOthers.has(n.id)
   );
+
+  // Owner avatar initials
+  const initials = currentUser?.name
+    ? currentUser.name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase()
+    : '?';
 
   // Find which KR a task is linked to
   function findKR(nodeId) {
@@ -168,7 +184,6 @@ function MyQueue({ tasks, members, okrPlans, openDrawer, currentUserId, allTasks
   }
 
   const prioritised = useMemo(() => {
-    const now = new Date();
     return [...myTasks].sort((a, b) => {
       const pa = a.status === 'blocked' ? 0 : daysPastDue(a) > 0 ? 1 : 2;
       const pb = b.status === 'blocked' ? 0 : daysPastDue(b) > 0 ? 1 : 2;
@@ -189,13 +204,20 @@ function MyQueue({ tasks, members, okrPlans, openDrawer, currentUserId, allTasks
         const link = findKR(n.id);
         return (
           <button key={n.id} type="button" onClick={() => openDrawer(n.id)}
-            className="w-full flex items-start gap-3 p-3 rounded-xl border border-dos-border hover:border-dos-accent/40 hover:bg-dos-surface2 transition-all text-left group">
-            <div className="mt-0.5 shrink-0">
-              {n.status === 'blocked'
-                ? <AlertTriangle size={14} className="text-dos-danger" />
-                : overdue > 0
-                  ? <Clock size={14} className="text-dos-warning" />
-                  : <Circle size={14} className="text-dos-muted" />}
+            className="w-full flex items-center gap-3 p-3 rounded-xl border border-dos-border hover:border-dos-accent/40 hover:bg-dos-surface2 transition-all text-left group">
+            {/* Owner avatar — identifies whose task this is */}
+            <div className="relative shrink-0">
+              <UserAvatar userId={currentUserId} name={currentUser?.name} size={28} />
+              {n.status === 'blocked' && (
+                <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-dos-danger flex items-center justify-center">
+                  <AlertTriangle size={7} className="text-white" />
+                </span>
+              )}
+              {n.status !== 'blocked' && overdue > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-dos-warning flex items-center justify-center">
+                  <Clock size={7} className="text-white" />
+                </span>
+              )}
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-xs font-medium text-dos-text truncate">{n.title}</p>
@@ -459,7 +481,7 @@ function ProjectPortfolio({ projects, tasks, members }) {
 }
 
 // ── Others Waiting on Me ───────────────────────────────────────────────────
-function WaitingOnMe({ tasks, members, currentUserId, openDrawer, depSourceTasks }) {
+function WaitingOnMe({ tasks, members, currentUserId, currentUser, openDrawer, depSourceTasks }) {
   const resolveDeps = depSourceTasks || tasks;
 
   // Build: for each of MY tasks that someone else depends on, collect who is waiting.
@@ -473,9 +495,17 @@ function WaitingOnMe({ tasks, members, currentUserId, openDrawer, depSourceTasks
         if (!myTask) return;
         if (!map.has(myTask.id)) map.set(myTask.id, { myTask, waiters: [] });
         const owner = members.find((m) => m.id === n.owner_id);
+        // Filter out self-waiters: same member ID or same email (cross-account same person)
+        const myEmail = currentUser?.email?.toLowerCase() || null;
+        const ownerEmail = owner?.email?.toLowerCase() || null;
+        const isSelf = owner?.id === currentUserId ||
+          (myEmail && ownerEmail && ownerEmail === myEmail);
+        if (isSelf) return;
         map.get(myTask.id).waiters.push({ downstreamTask: n, owner });
       });
     });
+    // Drop entries where all waiters were filtered out
+    for (const [k, v] of map) { if (v.waiters.length === 0) map.delete(k); }
     return map;
   }, [tasks, resolveDeps, currentUserId, members]);
 
@@ -1041,7 +1071,7 @@ export default function Home() {
             {/* My Tasks — all roles */}
             <SectionCard title="My Tasks" action="See all" actionPath="/execution/tasks">
               <MyQueue tasks={scopedTasks} members={members} okrPlans={okrPlans}
-                openDrawer={openDrawer} currentUserId={currentUserId} allTasks={tasks} />
+                openDrawer={openDrawer} currentUserId={currentUserId} currentUser={currentUser} allTasks={tasks} />
             </SectionCard>
 
             {/* Others Waiting on Me — all roles */}
@@ -1051,6 +1081,7 @@ export default function Home() {
                 depSourceTasks={tasks}
                 members={members}
                 currentUserId={currentUserId}
+                currentUser={currentUser}
                 openDrawer={openDrawer}
               />
             </SectionCard>

@@ -490,7 +490,7 @@ export default function OrgAIChat() {
       <div className="px-6 lg:px-8 pt-7 pb-4 border-b border-dos-border w-full min-w-0">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
-            <h1 className="text-2xl font-semibold text-dos-text">Aurora</h1>
+            <h1 className="text-2xl font-semibold text-dos-text">Carrot 🥕</h1>
             <p className="text-sm text-dos-muted mt-1 max-w-xl">
               {canBroadenScope && viewScope === 'organization'
                 ? 'Ask across the organization — blockers, accountability, timelines, and decisions.'
@@ -618,9 +618,9 @@ export default function OrgAIChat() {
                 <div className="flex flex-col items-center justify-center h-full gap-6">
                   <div className="text-center">
                     <div className="text-4xl mb-3 opacity-40">◎</div>
-                    <h3 className="text-sm font-semibold mb-1">Aurora</h3>
+                    <h3 className="text-sm font-semibold mb-1">Carrot 🥕</h3>
                     <p className="text-xs text-dos-muted">
-                      Ask Aurora about blockers, accountability, timelines, and decisions
+                      Ask Carrot about blockers, accountability, timelines, and decisions
                     </p>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2 w-full max-w-xl">
@@ -660,8 +660,8 @@ export default function OrgAIChat() {
                           <div className="flex items-start gap-2 rounded-lg border border-dos-muted/30 bg-dos-surface2 px-3 py-2.5 text-xs text-dos-muted">
                             <span className="mt-0.5 shrink-0 text-[11px]">◎</span>
                             <span>
-                              <span className="font-semibold text-dos-text">Outside Aurora's scope. </span>
-                              Aurora answers questions about your work — blockers, accountability, timelines, and decisions in your workspace. Try asking about a specific task, dependency, or project risk.
+                              <span className="font-semibold text-dos-text">Outside Carrot's scope. </span>
+                              Carrot answers questions about your work — blockers, accountability, timelines, and decisions in your workspace. Try asking about a specific task, dependency, or project risk.
                             </span>
                           </div>
                         )}
@@ -734,7 +734,7 @@ export default function OrgAIChat() {
                       <span className="loading-dot w-1.5 h-1.5 rounded-full bg-dos-accent" />
                       <span className="loading-dot w-1.5 h-1.5 rounded-full bg-dos-accent" />
                     </div>
-                    <span className="text-xs text-dos-muted">Aurora is thinking…</span>
+                    <span className="text-xs text-dos-muted">Carrot is thinking… 🥕</span>
                   </div>
                 </div>
               )}
@@ -750,7 +750,7 @@ export default function OrgAIChat() {
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && sendMessage()}
-                  placeholder="Ask Aurora a question…"
+                  placeholder="Ask Carrot a question…"
                   className="input-field flex-1"
                   disabled={loading}
                 />

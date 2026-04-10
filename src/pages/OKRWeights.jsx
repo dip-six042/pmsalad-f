@@ -173,6 +173,9 @@ function WhyExplainer({ node }) {
             <div className="text-xs text-dos-text/80 leading-relaxed space-y-0.5">
               <div>· Business value: <span className="text-dos-text">{node.work_impact.factors.business_priority.why}</span></div>
               <div>· OKR linkage: <span className="text-dos-text">{node.work_impact.factors.strategic_alignment.why}</span></div>
+              {node.work_impact.factors.strategic_alignment.raw > 0.7 && (
+                <div className="text-dos-success/70">· High strategic alignment — this task directly advances an active KR.</div>
+              )}
               {node.linked_okr && (
                 <div>· OKR progress: <span className="text-dos-text">"{node.linked_okr.title}" — {node.linked_okr.progress}% of {node.linked_okr.target}% complete.</span></div>
               )}
@@ -794,6 +797,9 @@ export default function OKRWeights() {
             <button className="btn-primary" onClick={recalculate} disabled={loading}>
               {loading ? 'Calculating...' : 'Calculate My Impact Score'}
             </button>
+            <span className="text-[11px] text-dos-muted/70">
+              Scoring across all workspace nodes · KR alignment reflects task relevance weights
+            </span>
 
             {result && (isCEO || isTeamLead) && (() => {
               const tabs = isCEO ? VIEWS : VIEWS.filter((v) => v.id !== 'company');

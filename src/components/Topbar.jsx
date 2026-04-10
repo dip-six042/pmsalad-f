@@ -16,7 +16,7 @@ const ROUTE_LABELS = {
   '/people/org-chart': 'Org Chart',
   '/people/okr-impact': 'OKR Impact',
   '/people/teams': 'Teams',
-  '/intelligence/assistant': 'Aurora',
+  '/intelligence/assistant': 'Carrot 🥕',
   '/intelligence/insights': 'Insights',
   '/intelligence/okr': 'OKR Impact',
   '/intelligence/quarterly': 'Quarterly Plan',

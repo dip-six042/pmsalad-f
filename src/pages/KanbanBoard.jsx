@@ -377,7 +377,7 @@ function KanbanColumn({ column, cards, onDrop, onDragOver, onCardDragStart, onCa
       </div>
 
       {/* Cards */}
-      <div className="flex flex-col gap-2 px-2 pb-3 flex-1 min-h-[80px]">
+      <div className="flex flex-col gap-2 px-2 pb-3 flex-1 min-h-[80px] overflow-y-auto">
         {cards.map((card) => (
           <KanbanCard
             key={card.id}

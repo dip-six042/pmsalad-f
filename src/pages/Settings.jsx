@@ -700,7 +700,7 @@ function SettingsSubNav({ activeTab, visibleTabs, onSelect }) {
   );
 }
 
-function IntegrationsSection({ slackConnected, setSlackConnected }) {
+function IntegrationsSection() {
   return (
     <div className="card">
       <div className="flex items-center gap-2 mb-4 pb-3 border-b border-dos-border">
@@ -708,10 +708,10 @@ function IntegrationsSection({ slackConnected, setSlackConnected }) {
         <h3 className="text-sm font-semibold">Integrations</h3>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className={`border rounded-xl p-4 space-y-3 transition-all ${slackConnected ? 'border-dos-success/40 hover:border-dos-success/60' : 'border-dos-border hover:border-dos-muted/60'}`}>
+        <div className="border border-dos-border/60 rounded-xl p-4 space-y-3 opacity-70">
           <div className="flex items-start justify-between">
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-[#4A154B]/20 border border-[#4A154B]/30 flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-[#4A154B]/10 border border-[#4A154B]/20 flex items-center justify-center shrink-0">
                 <span className="text-[14px] leading-none">#</span>
               </div>
               <div>
@@ -719,14 +719,9 @@ function IntegrationsSection({ slackConnected, setSlackConnected }) {
                 <div className="text-[10px] text-dos-muted">Workspace integration</div>
               </div>
             </div>
-            <div className="flex items-center gap-1.5">
-              {slackConnected && (
-                <span className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-dos-success bg-dos-success/10 border border-dos-success/20 px-1.5 py-0.5 rounded-full">
-                  <Wifi size={8} /> Connected
-                </span>
-              )}
-              <span className="text-[9px] font-bold uppercase tracking-wider text-dos-accent bg-dos-accent/10 border border-dos-accent/20 px-1.5 py-0.5 rounded-full">Beta</span>
-            </div>
+            <span className="text-[9px] font-bold uppercase tracking-wider text-dos-muted bg-dos-surface2 border border-dos-border px-1.5 py-0.5 rounded-full">
+              Coming soon
+            </span>
           </div>
           <p className="text-[11px] text-dos-muted leading-relaxed">
             Connect your Slack workspace. DependencyOS will read project-linked channels and infer sub-tasks, surfacing progress signals inside the expanded task view under the wiki brief.
@@ -741,33 +736,18 @@ function IntegrationsSection({ slackConnected, setSlackConnected }) {
               'All inferred items are labelled "From Slack" with a confidence score',
             ].map((f, i) => (
               <div key={i} className="flex items-start gap-1.5">
-                <CheckCircle size={10} className="text-dos-success mt-0.5 shrink-0" />
+                <CheckCircle size={10} className="text-dos-muted mt-0.5 shrink-0" />
                 {f}
               </div>
             ))}
           </div>
-          {slackConnected ? (
-            <div className="flex gap-2">
-              <div className="flex-1 flex items-center gap-2 px-3 py-2 rounded-lg bg-dos-success/10 border border-dos-success/20 text-dos-success text-xs font-medium">
-                <Wifi size={12} /> Workspace connected
-              </div>
-              <button
-                type="button"
-                onClick={() => setSlackConnected(false)}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-dos-surface2 border border-dos-border text-dos-muted text-xs font-medium hover:border-dos-danger/40 hover:text-dos-danger transition-all"
-              >
-                <WifiOff size={12} /> Disconnect
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setSlackConnected(true)}
-              className="w-full text-xs bg-dos-surface2 border border-dos-border text-dos-text rounded-lg py-2 hover:border-dos-accent/40 hover:text-dos-accent transition-all font-medium"
-            >
-              Connect Slack Workspace
-            </button>
-          )}
+          <button
+            type="button"
+            disabled
+            className="w-full text-xs bg-dos-surface2 border border-dos-border text-dos-muted rounded-lg py-2 cursor-not-allowed font-medium"
+          >
+            Coming Soon
+          </button>
         </div>
 
         <div className="border border-dos-border/50 rounded-xl p-4 space-y-3 opacity-50">
@@ -908,7 +888,7 @@ export default function Settings() {
             {isSuperAdmin && activeTab === 'organization' && <SettingsOrganization />}
 
             {isSuperAdmin && activeTab === 'integrations' && (
-              <IntegrationsSection slackConnected={slackConnected} setSlackConnected={setSlackConnected} />
+              <IntegrationsSection />
             )}
 
             {isSuperAdmin && activeTab === 'okr' && <OKRWeightsSection />}

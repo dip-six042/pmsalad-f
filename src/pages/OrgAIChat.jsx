@@ -1,5 +1,5 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Plus, FileText, ChevronRight, ArrowUpRight, Hand, Search, Trash2, X } from 'lucide-react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { Plus, FileText, ChevronRight, ArrowUpRight, Hand, Search, Trash2, X, Loader2, CheckCircle, Calendar, ClipboardList } from 'lucide-react';
 import { useWorkspaceData, apiPost } from '../data/useWorkspaceData';
 import { useCarrotSessionStorage } from '../data/useCarrotSessionStorage';
 import { TaskChip, AILabel } from '../components/SharedComponents';
@@ -20,16 +20,21 @@ const EXAMPLE_QUERIES = [
 
 function intentIcon(type) {
   const t = String(type || '').toLowerCase();
-  if (t === 'escalate') return ArrowUpRight;
-  if (t === 'nudge') return Hand;
-  if (t === 'schedule') return Search;
-  return Search;
+  if (t === 'escalate')    return ArrowUpRight;
+  if (t === 'nudge')       return Hand;
+  if (t === 'schedule')    return Calendar;
+  if (t === 'check')       return Search;
+  if (t === 'mark_complete') return CheckCircle;
+  if (t === 'create_task' || t === 'update_task') return ClipboardList;
+  return ClipboardList;
 }
 
 function intentIconClass(type) {
   const t = String(type || '').toLowerCase();
-  if (t === 'escalate') return 'text-dos-accent';
-  if (t === 'nudge') return 'text-orange-500';
+  if (t === 'escalate')      return 'text-dos-accent';
+  if (t === 'nudge')         return 'text-orange-500';
+  if (t === 'mark_complete') return 'text-dos-success';
+  if (t === 'schedule')      return 'text-dos-blue';
   return 'text-dos-blue';
 }
 
@@ -135,6 +140,8 @@ export default function OrgAIChat() {
   const [input, setInput] = useState('');
   const [sessionSearch, setSessionSearch] = useState('');
   const [loading, setLoading] = useState(false);
+  // tracks which action buttons are mid-request: Set of "msgIndex_intentIndex"
+  const [actionLoadingKeys, setActionLoadingKeys] = useState(() => new Set());
   const scrollRef = useRef(null);
   const inputRef = useRef(null);
   const location = useLocation();
@@ -261,25 +268,73 @@ export default function OrgAIChat() {
     }
   };
 
-  const handleAction = (intent) => {
-    updateActiveSession((s) => ({
-      ...s,
-      lastActive: Date.now(),
-      messages: [
-        ...(s.messages || []),
-        {
-          role: 'assistant',
-          content: {
-            answer: `✅ Action executed (mock): ${intent.description}`,
-            referenced_nodes: [],
-            referenced_people: [],
-            suggested_action: null,
-            action_intents: [],
-          },
+  const handleAction = useCallback(async (intent, msgContext, actionKey) => {
+    setActionLoadingKeys((prev) => new Set([...prev, actionKey]));
+    try {
+      const result = await apiPost('/org-ai/action', {
+        intent: {
+          type:      intent.type,
+          target:    intent.target || null,
+          node_id:   intent.node_id || null,
+          member_id: intent.member_id || null,
+          description: intent.description || '',
         },
-      ],
-    }));
-  };
+        user_id: selectedUser,
+        context: {
+          referenced_nodes:  msgContext?.referenced_nodes  || [],
+          referenced_people: msgContext?.referenced_people || [],
+        },
+      });
+
+      updateActiveSession((s) => ({
+        ...s,
+        lastActive: Date.now(),
+        messages: [
+          ...(s.messages || []),
+          {
+            role: 'assistant',
+            content: {
+              answer: result.summary || 'Action completed.',
+              action_result: {
+                success:     true,
+                type:        result.type,
+                entity_type: result.entity_type,
+                entity_id:   result.entity_id,
+                data:        result.data,
+              },
+              referenced_nodes:  [],
+              referenced_people: [],
+              suggested_action:  null,
+              action_intents:    [],
+            },
+          },
+        ],
+      }));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Action failed';
+      updateActiveSession((s) => ({
+        ...s,
+        lastActive: Date.now(),
+        messages: [
+          ...(s.messages || []),
+          {
+            role: 'assistant',
+            content: {
+              answer: `Could not complete that action: ${msg}`,
+              referenced_nodes: [], referenced_people: [],
+              suggested_action: null, action_intents: [],
+            },
+          },
+        ],
+      }));
+    } finally {
+      setActionLoadingKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(actionKey);
+        return next;
+      });
+    }
+  }, [selectedUser, updateActiveSession]);
 
   const visibleSessions = sessions
     .filter((s) => s.user_id === selectedUser)
@@ -510,6 +565,36 @@ export default function OrgAIChat() {
                           </>
                         ) : null}
 
+                        {/* Action result card */}
+                        {msg.content?.action_result && (
+                          <div className={`rounded-xl border px-4 py-3 text-xs ${
+                            msg.content.action_result.success
+                              ? 'border-dos-success/30 bg-dos-success/10'
+                              : 'border-dos-danger/30 bg-dos-danger/10'
+                          }`}>
+                            <div className={`mb-1 text-[11px] font-semibold uppercase tracking-wide ${
+                              msg.content.action_result.success ? 'text-dos-success' : 'text-dos-danger'
+                            }`}>
+                              {msg.content.action_result.success ? 'Done' : 'Failed'}
+                            </div>
+                            {msg.content.action_result.success && msg.content.action_result.type === 'create_project' && (
+                              <div className="space-y-0.5 text-dos-text">
+                                <div className="font-medium">{msg.content.action_result.data?.name}</div>
+                                {msg.content.action_result.data?.goal && (
+                                  <div className="text-dos-muted">{msg.content.action_result.data.goal}</div>
+                                )}
+                                <div className="mt-1 text-[10px] text-dos-muted">
+                                  Project ID: {msg.content.action_result.data?.id}
+                                  {msg.content.action_result.data?.target_date && ` · Due ${msg.content.action_result.data.target_date}`}
+                                </div>
+                              </div>
+                            )}
+                            {!msg.content.action_result.success && (
+                              <div className="text-dos-danger">{msg.content.action_result.error}</div>
+                            )}
+                          </div>
+                        )}
+
                         {msg.content?.suggested_action && (
                           <div className="rounded-xl border border-dos-accent/25 bg-dos-accent/10 px-4 py-3 text-xs">
                             <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-dos-accent">
@@ -522,16 +607,23 @@ export default function OrgAIChat() {
                         {msg.content?.action_intents?.length > 0 && (
                           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                             {msg.content.action_intents.map((intent, j) => {
-                              const Icon = intentIcon(intent.type);
+                              const actionKey = `${i}_${j}`;
+                              const busy = actionLoadingKeys.has(actionKey);
+                              const Icon = busy ? Loader2 : intentIcon(intent.type);
                               const ic = intentIconClass(intent.type);
                               return (
                                 <button
                                   key={j}
                                   type="button"
-                                  onClick={() => handleAction(intent)}
-                                  className="flex items-start gap-2.5 rounded-xl border border-dos-border bg-dos-surface2/90 px-3 py-2.5 text-left text-xs transition-all hover:border-dos-accent/35 hover:bg-dos-accent/5"
+                                  disabled={busy}
+                                  onClick={() => handleAction(intent, msg.content, actionKey)}
+                                  className={`flex items-start gap-2.5 rounded-xl border bg-dos-surface2/90 px-3 py-2.5 text-left text-xs transition-all ${
+                                    busy
+                                      ? 'border-dos-border opacity-60 cursor-not-allowed'
+                                      : 'border-dos-border hover:border-dos-accent/35 hover:bg-dos-accent/5'
+                                  }`}
                                 >
-                                  <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${ic}`} aria-hidden />
+                                  <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${busy ? 'animate-spin text-dos-muted' : ic}`} aria-hidden />
                                   <span className="leading-snug text-dos-text">{intent.description}</span>
                                 </button>
                               );

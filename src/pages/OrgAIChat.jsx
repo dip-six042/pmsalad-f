@@ -1,20 +1,21 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Plus, FileText, ChevronRight, ArrowUpRight, Hand, Search, Trash2, X } from 'lucide-react';
 import { useWorkspaceData, apiPost } from '../data/useWorkspaceData';
-import { usePageState } from '../data/usePageState';
+import { useCarrotSessionStorage } from '../data/useCarrotSessionStorage';
 import { TaskChip, AILabel } from '../components/SharedComponents';
 import { useLocation } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { useWorkspaceViewScope, useLeadershipCapabilities } from '../hooks/useWorkspaceScope';
 import WorkspaceScopeToggle from '../components/WorkspaceScopeToggle';
+import { getEffectiveTenantSlug } from '../lib/apiClient';
 
 const EXAMPLE_QUERIES = [
   'What is blocking the most people right now?',
-  'Who should I escalate the DPIA to?',
+  'Who owns the highest-risk dependency this week?',
   'Why is this project behind schedule?',
-  'What did we decide about the Redis cache?',
+  'What decisions are still waiting on approval?',
   'Who is most responsible for the current delay?',
-  'When will the model training start?',
+  'Which milestones are at risk of slipping?',
 ];
 
 function intentIcon(type) {
@@ -123,21 +124,21 @@ export default function OrgAIChat() {
   const [viewScope, setViewScope] = useWorkspaceViewScope();
   const { canBroadenScope, broadScopeTarget } = useLeadershipCapabilities();
   const selectedUser = currentUserId;
-  const [activeSessionId, setActiveSessionId] = usePageState('chat_session', null);
-  const [storedSessions, setStoredSessions] = usePageState(`aurora_sessions_${selectedUser || 'default'}`, []);
-  const [sessions, setSessions] = useState(storedSessions || []);
+  const tenantSlug = getEffectiveTenantSlug() || 'default';
+  const workspaceReady = Boolean(data?.team_members?.length);
+  const {
+    sessions,
+    activeSessionId,
+    setSessions,
+    setActiveSessionId,
+  } = useCarrotSessionStorage(tenantSlug, selectedUser, workspaceReady);
   const [input, setInput] = useState('');
   const [sessionSearch, setSessionSearch] = useState('');
   const [loading, setLoading] = useState(false);
   const scrollRef = useRef(null);
   const inputRef = useRef(null);
   const location = useLocation();
-  const newSessionParam = new URLSearchParams(location.search).get('newSession');
   const prefillText = location.state?.prefill || null;
-
-  // Refs to prevent duplicate session creation across effect re-runs
-  const seededRef = useRef(false);
-  const handledNewSessionRef = useRef(null);
 
   const activeSession = sessions.find((s) => s.id === activeSessionId) || null;
   const messages = activeSession?.messages || [];
@@ -158,187 +159,7 @@ export default function OrgAIChat() {
     setSessions((prev) => [newSession, ...prev]);
     setActiveSessionId(id);
     setTimeout(() => inputRef.current?.focus(), 100);
-  }, [prefillText, selectedUser, setActiveSessionId]);
-
-  // ── Seed initial sessions once, when team data is available ──────────────────
-  useEffect(() => {
-    if (!data?.team_members?.length) return;
-    if (seededRef.current) return;
-    seededRef.current = true;
-
-    if (storedSessions && storedSessions.length) {
-      // Restore persisted sessions; create a new one if FAB was clicked
-      if (newSessionParam && handledNewSessionRef.current !== newSessionParam) {
-        handledNewSessionRef.current = newSessionParam;
-        const newId = `sess_new_${newSessionParam}`;
-        // Guard against StrictMode double-invoke: only prepend if not already present
-        const already = storedSessions.some(s => s.id === newId);
-        if (!already) {
-          const newSession = { id: newId, user_id: selectedUser, title: 'New session', lastActive: Date.now(), messages: [] };
-          setSessions([newSession, ...storedSessions]);
-        } else {
-          setSessions(storedSessions);
-        }
-        setActiveSessionId(newId);
-      } else {
-        setSessions(storedSessions);
-        // Only reset active session if current one doesn't exist in stored sessions
-        if (!storedSessions.find(s => s.id === activeSessionId)) {
-          setActiveSessionId(storedSessions[0]?.id ?? null);
-        }
-      }
-      return;
-    }
-
-    const now = Date.now();
-    const seedSessions = [
-      {
-        id: 'sess_aurora',
-        user_id: selectedUser,
-        title: 'Project Aurora delays',
-        lastActive: now - 1000 * 60 * 7,
-        messages: [
-          { role: 'user', content: EXAMPLE_QUERIES[0] },
-          {
-            role: 'assistant',
-            content: {
-              response_title: 'CURRENT BLOCKERS IMPACTING PROGRESS',
-              blockers: [
-                {
-                  title: 'VPC Peering Delay',
-                  owner: 'Ibrahim Yusuf',
-                  impact: 'Blocker for infrastructure and model training.',
-                  status: 'Unresponsive for 11+ days',
-                },
-                {
-                  title: "Integrate Stride's webhook for fraud report ingestion",
-                  owner: 'Janet Adu',
-                  impact: "Blocked by 'Integration with Korapay Payment Gateway' (task_012).",
-                  status: '',
-                },
-                {
-                  title: 'Model Retraining Pipeline',
-                  owner: 'Tunde Adeyemi',
-                  impact: "Blocked due to dependencies on 'Model scoring API integration'.",
-                  status: '',
-                },
-              ],
-              impact_summary:
-                'These blockers are affecting several team members and tasks, including Janet Adu (task_021) and Tunde Adeyemi (task_022).',
-              action_tags: [
-                "Integrate Stride's webhook for fraud report ingestion",
-                'Model retraining pipeline (automated monthly)',
-              ],
-              answer: '',
-              referenced_nodes: [],
-              referenced_people: [],
-              suggested_action:
-                'Ask leadership to escalate Ibrahim Yusuf’s responsiveness on VPC peering so infra can unblock downstream model work.',
-              action_intents: [
-                {
-                  type: 'escalate',
-                  target: 'management',
-                  description: 'Resolve VPC peering delay by involving higher management.',
-                },
-                {
-                  type: 'nudge',
-                  target: 'Janet Adu',
-                  description: "Prompt progress on Stride's webhook as soon as integration is ready.",
-                },
-                {
-                  type: 'check',
-                  target: 'pipeline',
-                  description: 'Check if any part of the model retraining pipeline can proceed independently.',
-                },
-              ],
-              sources: { projects: 1, dependencies: 2, tasks: 2 },
-            },
-          },
-        ],
-      },
-      {
-        id: 'sess_dpia',
-        user_id: selectedUser,
-        title: 'Who should I escalate DPIA?',
-        lastActive: now - 1000 * 60 * 60 * 3,
-        messages: [
-          { role: 'user', content: EXAMPLE_QUERIES[1] },
-          {
-            role: 'assistant',
-            content: {
-              answer:
-                'The escalation should go to the **person accountable for DPIA sign-off**, since the critical path is being held by a downstream dependency. I also see at least one approval-gate item pending that is likely blocked on documentation review.\n\nStart by escalating the approver for the DPIA, then schedule a short review meeting to reduce waiting time.',
-              referenced_nodes: [],
-              referenced_people: [],
-              suggested_action: 'Escalate the DPIA approval gate and schedule a 30-minute review within 24 hours.',
-              action_intents: [{ type: 'escalate', target: 'DPIA approver', description: 'Send escalation nudge to the DPIA accountable approver.' }],
-              sources: { projects: 1, dependencies: 1, tasks: 1 },
-            },
-          },
-        ],
-      },
-      {
-        id: 'sess_redis',
-        user_id: selectedUser,
-        title: 'Redis cache decision',
-        lastActive: now - 1000 * 60 * 60 * 27,
-        messages: [
-          { role: 'user', content: EXAMPLE_QUERIES[3] },
-          {
-            role: 'assistant',
-            content: {
-              answer:
-                'The Redis cache decision should prioritize **consistency and time-to-recover**. For the current state, the risk is not the cache itself, but the dependency chain behind the data freshness validation.\n\nConfirm the ownership for the validation step, then set a short rollout window with a rollback plan.',
-              referenced_nodes: [],
-              referenced_people: [],
-              suggested_action: 'Confirm validation ownership and plan a guarded Redis rollout with rollback.',
-              action_intents: [],
-              sources: { projects: 1, dependencies: 1, tasks: 1 },
-            },
-          },
-        ],
-      },
-    ];
-
-    if (newSessionParam && handledNewSessionRef.current !== newSessionParam) {
-      handledNewSessionRef.current = newSessionParam;
-      const newId = `sess_new_${newSessionParam}`;
-      const newSession = { id: newId, user_id: selectedUser, title: 'New session', lastActive: now, messages: [] };
-      // Guard against StrictMode double-invoke: only prepend if not already present
-      setSessions((prev) => {
-        const base = prev.length ? prev : seedSessions;
-        if (base.some(s => s.id === newId)) return base;
-        return [newSession, ...base];
-      });
-      setActiveSessionId(newId);
-    } else {
-      setSessions(seedSessions);
-      setActiveSessionId(seedSessions[0]?.id ?? null);
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data?.team_members?.length]); // intentionally minimal — seededRef prevents re-runs
-
-  // Persist sessions to localStorage whenever they change
-  useEffect(() => {
-    if (sessions.length > 0) setStoredSessions(sessions);
-  }, [sessions, setStoredSessions]);
-
-  // Handle FAB clicks after initial seed — each unique newSessionParam creates one session
-  useEffect(() => {
-    if (!newSessionParam) return;
-    if (!seededRef.current) return; // seed hasn't run yet — seed effect handles first session
-    if (handledNewSessionRef.current === newSessionParam) return; // already handled this param
-    handledNewSessionRef.current = newSessionParam;
-
-    const newId = `sess_new_${newSessionParam}`;
-    const newSession = { id: newId, user_id: selectedUser, title: 'New session', lastActive: Date.now(), messages: [] };
-    setSessions((prev) => {
-      if (prev.some(s => s.id === newId)) return prev; // StrictMode guard
-      return [newSession, ...prev];
-    });
-    setActiveSessionId(newId);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [newSessionParam]); // only fire when the FAB param itself changes
+  }, [prefillText, selectedUser, setActiveSessionId, setSessions]);
 
   function deriveSessionTitle(q) {
     const s = String(q || '').trim().replace(/\s+/g, ' ');
@@ -435,6 +256,8 @@ export default function OrgAIChat() {
       }));
     } finally {
       setLoading(false);
+      // Input is disabled while loading; refocus after re-enable so the next question can be typed without clicking.
+      setTimeout(() => inputRef.current?.focus(), 0);
     }
   };
 
@@ -539,19 +362,24 @@ export default function OrgAIChat() {
               New session
             </button>
 
-            <div className="mt-3 relative">
-              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-dos-muted pointer-events-none" />
+            <div className="mt-3 relative overflow-hidden rounded-lg">
+              <Search
+                size={14}
+                className="absolute left-3 top-1/2 z-10 -translate-y-1/2 text-dos-muted pointer-events-none"
+                aria-hidden
+              />
               <input
                 value={sessionSearch}
                 onChange={(e) => setSessionSearch(e.target.value)}
                 placeholder="Search sessions…"
-                className="input-field w-full pl-7 pr-8 text-xs py-2"
+                className="input-field carrot-session-search w-full text-xs py-2"
+                autoComplete="off"
               />
               {sessionSearch.trim() && (
                 <button
                   type="button"
                   onClick={() => setSessionSearch('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-dos-muted hover:text-dos-text hover:bg-dos-surface2"
+                  className="absolute right-2 top-1/2 z-10 -translate-y-1/2 p-1 rounded text-dos-muted hover:text-dos-text hover:bg-dos-surface2"
                   title="Clear search"
                 >
                   <X size={11} />
@@ -749,12 +577,22 @@ export default function OrgAIChat() {
                   ref={inputRef}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && sendMessage()}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' || e.shiftKey || loading) return;
+                    e.preventDefault();
+                    sendMessage();
+                  }}
                   placeholder="Ask Carrot a question…"
                   className="input-field flex-1"
                   disabled={loading}
                 />
-                <button onClick={() => sendMessage()} disabled={!input.trim() || loading} className="btn-primary">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => sendMessage()}
+                  disabled={!input.trim() || loading}
+                  className="btn-primary"
+                >
                   Send
                 </button>
               </div>

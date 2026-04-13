@@ -53,8 +53,7 @@ export default function AssistantFab() {
   if (drawerTaskId) return null;
 
   const handleClick = () => {
-    const ts = Date.now();
-    navigate(`/intelligence/assistant?newSession=${ts}`);
+    navigate('/intelligence/assistant');
   };
 
   return (
@@ -62,7 +61,7 @@ export default function AssistantFab() {
       <button
         type="button"
         onClick={handleClick}
-        aria-label="Open AI Assistant (new session)"
+        aria-label="Open Carrot AI assistant"
         className="assistant-fab hover:scale-[1.05] transition-transform"
         style={{ background: 'none', border: 'none', boxShadow: 'none', padding: 0, outline: 'none', cursor: 'pointer', display: 'block' }}
       >

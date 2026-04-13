@@ -306,6 +306,13 @@ html, body, #root {
   outline: none;
 }
 
+/* Carrot session search: .input-field padding shorthand wins over Tailwind pl-/pr-;
+   reserve horizontal space so the icon and clear control don’t overlap typed text. */
+.input-field.carrot-session-search {
+  padding-left: 2.75rem;
+  padding-right: 2.25rem;
+}
+
 /* ── Native selects: unified dropdown (chevron, no OS chrome) ────────────────
    Use class .select-native on a <select> to skip these styles if needed. */
 select:not([multiple]):not(.select-native) {

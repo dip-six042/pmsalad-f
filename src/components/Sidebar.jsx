@@ -401,7 +401,7 @@ export default function Sidebar() {
           htmlFor="workspace-logo-upload"
           onClick={handleLogoTriggerClick}
           title={canEditLogo ? 'Change workspace logo' : undefined}
-          className={`flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg ${
+          className={`flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl ${
             canEditLogo ? 'hover:ring-2 hover:ring-dos-accent/45 transition-all' : ''
           } ${uploadingLogo ? 'opacity-70' : ''} ${canEditLogo ? 'cursor-pointer' : 'cursor-not-allowed'}`}
         >

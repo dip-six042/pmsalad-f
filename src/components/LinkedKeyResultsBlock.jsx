@@ -53,10 +53,8 @@ export default function LinkedKeyResultsBlock({
   }
 
   const isUnassigned = !node?.owner_id;
-  const assigneeId = node?.owner_id || currentUserId;
-  const assignee = members?.find((m) => m.id === assigneeId);
 
-  // Plans filtered to this task's assignee, excluding already-linked KRs
+  // All KRs across the team, excluding already-linked ones
   const availablePlans = okrPlans
     .map((plan) => ({
       ...plan,
@@ -64,7 +62,7 @@ export default function LinkedKeyResultsBlock({
         .map((obj) => ({
           ...obj,
           key_results: (obj.key_results || []).filter(
-            (kr) => kr.dri_id === assigneeId && !linkedIds.includes(kr.id)
+            (kr) => !linkedIds.includes(kr.id)
           ),
         }))
         .filter((obj) => obj.key_results.length > 0),
@@ -119,16 +117,8 @@ export default function LinkedKeyResultsBlock({
             <div className="relative">
               <button
                 type="button"
-                onClick={() => {
-                  if (isUnassigned) return;
-                  setShowKRMenu((v) => !v);
-                }}
-                className={`flex items-center gap-1 text-xs font-medium transition-colors ${
-                  isUnassigned
-                    ? 'text-dos-warning cursor-not-allowed'
-                    : 'text-dos-accent hover:text-dos-accent/80'
-                }`}
-                title={isUnassigned ? 'Assign an owner first to link key results.' : undefined}
+                onClick={() => setShowKRMenu((v) => !v)}
+                className="flex items-center gap-1 text-xs font-medium transition-colors text-dos-accent hover:text-dos-accent/80"
               >
                 <Plus size={11} /> Link to KR
               </button>
@@ -139,7 +129,7 @@ export default function LinkedKeyResultsBlock({
                     <div className="px-3 py-4 text-center text-xs text-dos-muted">
                       {linkedIds.length > 0
                         ? 'All key results already linked.'
-                        : `No key results assigned to ${assignee?.name || 'this person'} yet.`}
+                        : 'No key results in this workspace yet.'}
                     </div>
                   ) : (
                     availablePlans.map((plan) => (
@@ -150,17 +140,28 @@ export default function LinkedKeyResultsBlock({
                         {plan.objectives.map((obj) => (
                           <div key={obj.id}>
                             <div className="px-3 py-1 text-[10px] text-dos-muted italic bg-dos-surface2/50">{obj.title}</div>
-                            {obj.key_results.map((kr) => (
-                              <button
-                                key={kr.id}
-                                type="button"
-                                onClick={() => linkKR(plan.id, obj.id, kr.id)}
-                                className="w-full text-left px-4 py-2 text-xs text-dos-text hover:bg-dos-surface2 transition-colors flex items-center gap-2 border-b border-dos-border/30 last:border-0"
-                              >
-                                <span className="w-1.5 h-1.5 rounded-full bg-dos-accent shrink-0" />
-                                {kr.title}
-                              </button>
-                            ))}
+                            {obj.key_results.map((kr) => {
+                              const dri = members?.find((m) => m.id === kr.dri_id);
+                              return (
+                                <button
+                                  key={kr.id}
+                                  type="button"
+                                  onClick={() => linkKR(plan.id, obj.id, kr.id)}
+                                  className="w-full text-left px-4 py-2 text-xs text-dos-text hover:bg-dos-surface2 transition-colors flex items-center gap-2 border-b border-dos-border/30 last:border-0"
+                                >
+                                  <span className="w-1.5 h-1.5 rounded-full bg-dos-accent shrink-0" />
+                                  <span className="flex-1 truncate">{kr.title}</span>
+                                  {dri && (
+                                    <span className="shrink-0 flex items-center gap-1 text-[10px] text-dos-muted bg-dos-surface2 rounded px-1.5 py-0.5">
+                                      <span className="w-3.5 h-3.5 rounded-full bg-dos-accent/20 flex items-center justify-center text-[8px] font-bold text-dos-accent">
+                                        {dri.name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase()}
+                                      </span>
+                                      {dri.name.split(' ')[0]}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
                           </div>
                         ))}
                       </div>

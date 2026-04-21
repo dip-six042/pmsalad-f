@@ -1,6 +1,23 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
+
+const STORAGE_KEY = 'carrot-fab-pos';
+
+function getSavedPos() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return null;
+}
+
+function getDefaultPos() {
+  return {
+    x: window.innerWidth - 220,
+    y: window.innerHeight - 260,
+  };
+}
 
 function useTransparentCarrot(src) {
   const [dataUrl, setDataUrl] = useState(null);
@@ -50,20 +67,65 @@ export default function AssistantFab() {
   const { drawerTaskId } = useApp();
   const transparentSrc = useTransparentCarrot('/ais.png');
 
+  const [pos, setPos] = useState(() => getSavedPos() || getDefaultPos());
+  const dragging = useRef(false);
+  const dragOffset = useRef({ x: 0, y: 0 });
+  const didDrag = useRef(false);
+
+  const onMouseMove = useCallback((e) => {
+    if (!dragging.current) return;
+    didDrag.current = true;
+    const newX = Math.max(0, Math.min(window.innerWidth - 192, e.clientX - dragOffset.current.x));
+    const newY = Math.max(0, Math.min(window.innerHeight - 192, e.clientY - dragOffset.current.y));
+    setPos({ x: newX, y: newY });
+  }, []);
+
+  const onMouseUp = useCallback(() => {
+    if (!dragging.current) return;
+    dragging.current = false;
+    document.removeEventListener('mousemove', onMouseMove);
+    document.removeEventListener('mouseup', onMouseUp);
+    setPos((p) => {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(p));
+      return p;
+    });
+  }, [onMouseMove]);
+
+  const onMouseDown = useCallback((e) => {
+    e.preventDefault();
+    didDrag.current = false;
+    dragging.current = true;
+    dragOffset.current = { x: e.clientX - pos.x, y: e.clientY - pos.y };
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mouseup', onMouseUp);
+  }, [pos, onMouseMove, onMouseUp]);
+
+  useEffect(() => {
+    return () => {
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+    };
+  }, [onMouseMove, onMouseUp]);
+
   if (drawerTaskId) return null;
 
   const handleClick = () => {
+    if (didDrag.current) return;
     navigate('/intelligence/assistant');
   };
 
   return (
-    <div className="fixed right-11 bottom-8 z-[60] flex flex-col items-center gap-1">
+    <div
+      className="fixed z-[60] flex flex-col items-center gap-1"
+      style={{ left: pos.x, top: pos.y, userSelect: 'none' }}
+    >
       <button
         type="button"
+        onMouseDown={onMouseDown}
         onClick={handleClick}
         aria-label="Open Carrot AI assistant"
         className="assistant-fab hover:scale-[1.05] transition-transform"
-        style={{ background: 'none', border: 'none', boxShadow: 'none', padding: 0, outline: 'none', cursor: 'pointer', display: 'block' }}
+        style={{ background: 'none', border: 'none', boxShadow: 'none', padding: 0, outline: 'none', cursor: 'grab', display: 'block' }}
       >
         <img
           src={transparentSrc || '/ais.png'}

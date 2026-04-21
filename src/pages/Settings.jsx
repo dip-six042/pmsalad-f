@@ -14,6 +14,7 @@ import {
   Lock,
   Eye,
   EyeOff,
+  MessageSquare,
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -640,6 +641,76 @@ function OKRWeightsSection() {
   );
 }
 
+// ── Feedback ──────────────────────────────────────────────────────────────────
+
+function FeedbackSection() {
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [thanked, setThanked] = useState(false);
+  const [err, setErr] = useState('');
+
+  async function submit(e) {
+    e.preventDefault();
+    if (!text.trim()) return;
+    setSending(true);
+    setErr('');
+    try {
+      await fetchAuthJSON(`${API}/feedback`, {
+        method: 'POST',
+        body: JSON.stringify({ message: text.trim() }),
+      });
+      setText('');
+      setThanked(true);
+      setTimeout(() => setThanked(false), 4000);
+    } catch (e) {
+      setErr(e.message || 'Could not send feedback. Please try again.');
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <div className="flex items-center gap-2 mb-4 pb-3 border-b border-dos-border">
+        <MessageSquare size={14} className="text-dos-accent" />
+        <h3 className="text-sm font-semibold">Feedback</h3>
+      </div>
+
+      <p className="text-xs text-dos-muted mb-4 leading-relaxed">
+        Found a bug? Have a suggestion? Write anything — your name, role, and department are captured automatically.
+        You can send as many as you like.
+      </p>
+
+      <form onSubmit={submit} className="space-y-3">
+        <textarea
+          value={text}
+          onChange={(e) => { setText(e.target.value); setErr(''); }}
+          placeholder="Share your feedback or report an issue…"
+          rows={5}
+          className="input-field w-full text-sm resize-y"
+          disabled={sending}
+        />
+
+        {err && <p className="text-xs text-dos-danger">{err}</p>}
+
+        {thanked && (
+          <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-dos-success/10 border border-dos-success/30 text-dos-success text-sm font-medium">
+            Thank you for your feedback! 😊
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={sending || !text.trim()}
+          className="btn-primary text-xs px-5 disabled:opacity-40"
+        >
+          {sending ? 'Sending…' : 'Send Feedback'}
+        </button>
+      </form>
+    </div>
+  );
+}
+
 // ── Sub-settings nav ──────────────────────────────────────────────────────────
 
 const SETTINGS_TABS = [
@@ -647,6 +718,7 @@ const SETTINGS_TABS = [
   { id: 'organization', label: 'Organization', shortLabel: 'Org', icon: Building2, adminOnly: true },
   { id: 'integrations', label: 'Integrations', shortLabel: 'Apps', icon: Puzzle, adminOnly: true },
   { id: 'okr', label: 'OKR weights', shortLabel: 'OKR', icon: Target, adminOnly: true },
+  { id: 'feedback', label: 'Feedback', shortLabel: 'Feedback', icon: MessageSquare, adminOnly: false },
 ];
 
 function SettingsSubNav({ activeTab, visibleTabs, onSelect }) {
@@ -892,6 +964,8 @@ export default function Settings() {
             )}
 
             {isSuperAdmin && activeTab === 'okr' && <OKRWeightsSection />}
+
+            {activeTab === 'feedback' && <FeedbackSection />}
           </div>
         </div>
       </div>

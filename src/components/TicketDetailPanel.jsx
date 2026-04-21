@@ -8,6 +8,7 @@ import {
   AlertTriangle, ChevronDown, Plus, Edit2, Check, ExternalLink, Flag,
   Clock, CheckCircle, Circle, FileText, MessageSquare, Layers, Target, Paperclip,
   Upload, Trash2, ImageIcon, ZoomIn, ZoomOut, Send, Sparkles, Info, CornerDownLeft, Reply,
+  Building2, DollarSign, Phone, Mail, AtSign,
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { fetchAuthJSON, API } from '../lib/apiClient';
@@ -21,6 +22,13 @@ import MentionTextarea from './MentionTextarea';
 import { extractMentionUserIds, parseCommentTextToParts, plainTextPreviewForComment } from '../lib/mentions';
 
 // ── Config ────────────────────────────────────────────────────────────────────
+const CATEGORY_CONFIG = {
+  startup:    { label: 'Startup',    color: '#3B82F6' },
+  smb:        { label: 'SMB',        color: '#22C55E' },
+  mid_market: { label: 'Mid-market', color: '#F59E0B' },
+  enterprise: { label: 'Enterprise', color: '#8B5CF6' },
+};
+
 // Comprehensive fallback covering every column ID across all workspace templates.
 // Used when no per-workspace column config is available.
 const WORKFLOW_COLUMNS_FALLBACK = [
@@ -180,7 +188,9 @@ function EditableField({ label, value: rawValue, onChange, multiline, placeholde
 }
 
 // ── Nudge / Escalate button for a blocking dependency ────────────────────────
-function NudgeEscalateButton({ blockerNodeId, currentUserId }) {
+function NudgeEscalateButton({ blockerNodeId, blockerOwnerId, currentUserId }) {
+  // Never show nudge for self-owned blockers or when blocker owner is unknown
+  if (!blockerOwnerId || blockerOwnerId === currentUserId) return null;
   const [status, setStatus] = useState(null); // null | 'nudged' | 'escalated' | 'error'
   const [nudgeCount, setNudgeCount] = useState(0);
   const [canEscalate, setCanEscalate] = useState(false);
@@ -244,11 +254,129 @@ function NudgeEscalateButton({ blockerNodeId, currentUserId }) {
   );
 }
 
-// ── Subtask row ───────────────────────────────────────────────────────────────
-function SubtaskRow({ subtask, members, onToggle }) {
-  const isDone = subtask.done ?? (subtask.status === 'resolved' || subtask.workflow_status === 'done');
-  const owner = members?.find((m) => m.id === subtask.owner_id);
+// ── Subtask type picker ───────────────────────────────────────────────────────
+const SUBTASK_TYPE_CONFIG = [
+  { value: 'checklist', label: 'Checklist', icon: CheckSquare },
+  { value: 'note',      label: 'Note',      icon: FileText },
+  { value: 'follow_up', label: 'Follow-up', icon: GitBranch },
+];
 
+function SubtaskTypeDropdown({ value, onChange }) {
+  const [open, setOpen] = React.useState(false);
+  const current = SUBTASK_TYPE_CONFIG.find((t) => t.value === value) || SUBTASK_TYPE_CONFIG[0];
+  const CurrentIcon = current.icon;
+  return (
+    <div className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex items-center gap-1.5 px-2.5 py-1.5 bg-dos-surface2 border border-dos-border rounded-lg text-[11px] font-medium text-dos-text hover:border-dos-accent/40 transition-colors"
+      >
+        <CurrentIcon size={11} className="text-dos-muted" />
+        {current.label}
+        <ChevronDown size={10} className="text-dos-muted" />
+      </button>
+      {open && (
+        <div className="absolute top-full left-0 mt-1 z-50 bg-dos-surface border border-dos-border rounded-xl shadow-2xl overflow-hidden min-w-[110px]">
+          {SUBTASK_TYPE_CONFIG.map((t) => {
+            const Icon = t.icon;
+            return (
+              <button
+                key={t.value}
+                type="button"
+                onClick={() => { onChange(t.value); setOpen(false); }}
+                className={`w-full flex items-center gap-2 px-3 py-2 text-xs transition-colors ${
+                  t.value === value ? 'bg-dos-surface2 text-dos-text font-medium' : 'text-dos-muted hover:bg-dos-surface2 hover:text-dos-text'
+                }`}
+              >
+                {t.value === value && <Check size={10} className="text-dos-accent shrink-0" />}
+                {t.value !== value && <span className="w-[10px] shrink-0" />}
+                <Icon size={11} className="shrink-0" />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Subtask row ───────────────────────────────────────────────────────────────
+const FOLLOWUP_STATUSES = [
+  { value: 'todo',        label: 'To Do',       color: '#6B7280' },
+  { value: 'in_progress', label: 'In Progress', color: '#3B82F6' },
+  { value: 'done',        label: 'Done',        color: '#22C55E' },
+];
+
+function SubtaskRow({ subtask, members, onToggle, onUpdateFollowUpStatus, onUpdateNote, currentUserId }) {
+  const type = subtask.subtask_type || 'checklist';
+  const owner = members?.find((m) => m.id === subtask.owner_id);
+  const creator = members?.find((m) => m.id === subtask.created_by);
+  const showCreator = creator && subtask.created_by !== currentUserId;
+  const [editingNote, setEditingNote] = React.useState(false);
+  const [noteText, setNoteText] = React.useState(subtask.title || '');
+
+  if (type === 'note') {
+    return (
+      <div className="py-1.5 px-2 rounded-lg hover:bg-dos-surface2 group">
+        {editingNote ? (
+          <div className="flex items-center gap-2">
+            <input
+              autoFocus
+              className="flex-1 bg-dos-surface2 border border-dos-accent/50 rounded-lg px-2 py-1 text-xs text-dos-text focus:outline-none"
+              value={noteText}
+              onChange={(e) => setNoteText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') { onUpdateNote?.(subtask.id, noteText); setEditingNote(false); }
+                if (e.key === 'Escape') { setNoteText(subtask.title); setEditingNote(false); }
+              }}
+            />
+            <button type="button" onClick={() => { onUpdateNote?.(subtask.id, noteText); setEditingNote(false); }} className="p-1 rounded text-dos-accent hover:bg-dos-accent/10"><Check size={11} /></button>
+            <button type="button" onClick={() => { setNoteText(subtask.title); setEditingNote(false); }} className="p-1 rounded text-dos-muted hover:bg-dos-surface2"><X size={11} /></button>
+          </div>
+        ) : (
+          <div className="flex items-start gap-2">
+            <FileText size={13} className="text-dos-muted shrink-0 mt-0.5" />
+            <span className="flex-1 text-xs text-dos-text leading-relaxed">{subtask.title}</span>
+            <button type="button" onClick={() => setEditingNote(true)} className="opacity-0 group-hover:opacity-100 p-1 rounded text-dos-muted hover:text-dos-accent transition-all"><Edit2 size={11} /></button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (type === 'follow_up') {
+    const currentStatus = subtask.workflow_status || subtask.follow_up_status || 'todo';
+    const statusCfg = FOLLOWUP_STATUSES.find((s) => s.value === currentStatus) || FOLLOWUP_STATUSES[0];
+    const tagged = members?.find((m) => m.id === subtask.owner_id);
+    const hasOriginal = subtask.original_message && subtask.original_message !== subtask.title;
+    return (
+      <div className="py-1.5 px-2 rounded-lg hover:bg-dos-surface2 group space-y-1">
+        <div className="flex items-center gap-2.5">
+          <GitBranch size={13} className="text-dos-accent shrink-0" />
+          <span className="flex-1 text-xs text-dos-text font-medium">{subtask.title}</span>
+          {tagged && <UserAvatar userId={tagged.id} name={tagged.name} size={16} />}
+          <select
+            value={currentStatus}
+            onChange={(e) => onUpdateFollowUpStatus?.(subtask.id, e.target.value)}
+            className="text-[10px] font-medium rounded-md px-1.5 py-0.5 border focus:outline-none cursor-pointer"
+            style={{ color: statusCfg.color, borderColor: `${statusCfg.color}40`, background: `${statusCfg.color}12` }}
+          >
+            {FOLLOWUP_STATUSES.map((s) => (
+              <option key={s.value} value={s.value}>{s.label}</option>
+            ))}
+          </select>
+        </div>
+        {hasOriginal && (
+          <p className="text-[10px] text-dos-muted leading-relaxed pl-5">{subtask.original_message}</p>
+        )}
+      </div>
+    );
+  }
+
+  // Default: checklist
+  const isDone = subtask.done ?? (subtask.status === 'resolved' || subtask.workflow_status === 'done');
   return (
     <div className="flex items-center gap-2.5 py-1.5 px-2 rounded-lg hover:bg-dos-surface2 group">
       <button type="button" onClick={() => onToggle(subtask.id, isDone)} className="shrink-0">
@@ -258,6 +386,11 @@ function SubtaskRow({ subtask, members, onToggle }) {
       </button>
       <span className={`flex-1 text-xs ${isDone ? 'line-through text-dos-muted' : 'text-dos-text'}`}>{subtask.title}</span>
       {owner && <UserAvatar userId={owner.id} name={owner.name} size={16} />}
+      {showCreator && (
+        <span title={`Created by ${creator.name}`} className="shrink-0">
+          <UserAvatar userId={creator.id} name={creator.name} size={14} />
+        </span>
+      )}
     </div>
   );
 }
@@ -287,6 +420,8 @@ export default function TicketDetailPanel({
   isWorkspaceOwner = false,
   mentionCandidates = [],
   workflowColumns,
+  workspaceMeta = null,
+  initialTab = null,
 }) {
   const qc = useQueryClient();
   const { data: bootstrap } = useWorkspaceData();
@@ -297,9 +432,10 @@ export default function TicketDetailPanel({
   const [loadError, setLoadError] = useState(null);
   const [patchError, setPatchError] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState('details'); // details | subtasks | activity
+  const [activeTab, setActiveTab] = useState(initialTab || 'details'); // details | subtasks | activity
   const { T, TC } = useTerminology();
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
+  const [newSubtaskType, setNewSubtaskType] = useState('checklist');
   const [addingSubtask, setAddingSubtask] = useState(false);
   const [aiSuggesting, setAiSuggesting] = useState(false);
   const [aiSuggestions, setAiSuggestions] = useState(null);
@@ -312,6 +448,7 @@ export default function TicketDetailPanel({
   const [pendingStatus, setPendingStatus] = useState(null); // status waiting for modal confirmation
   const [showBlockedModal, setShowBlockedModal] = useState(false);
   const [showNotifyModal, setShowNotifyModal] = useState(false);
+  const [pendingNotifyDefaults, setPendingNotifyDefaults] = useState([]);
   const [showCompletionReviewModal, setShowCompletionReviewModal] = useState(false);
   const [attachments, setAttachments] = useState([]); // [{ name, size, dataUrl, uploadedAt }]
   const [lightboxIdx, setLightboxIdx] = useState(null); // index of image open in lightbox
@@ -324,6 +461,7 @@ export default function TicketDetailPanel({
   const [statusInference, setStatusInference] = useState(null);
   const [showInferencePopover, setShowInferencePopover] = useState(false);
   const [confirmingInference, setConfirmingInference] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const fileInputRef = useRef(null);
 
   // Derive the correct workflow columns for this ticket's workspace:
@@ -522,8 +660,9 @@ export default function TicketDetailPanel({
     setSaving(true);
     try {
       // Only send workflow_status + blocking_reason to the status endpoint
-      const patchBody = { workflow_status: ws };
+      const patchBody = { workflow_status: ws, user_id: currentUserId };
       if (extras.reason) patchBody.blocking_reason = extras.reason;
+      if (extras.reviewer_ids?.length) patchBody.reviewer_ids = extras.reviewer_ids;
       await fetchAuthJSON(`${API}/kanban/tasks/${nodeId}/status`, {
         method: 'PATCH',
         body: JSON.stringify(patchBody),
@@ -571,6 +710,10 @@ export default function TicketDetailPanel({
     }
     // Notify teammates (code review, ready for QA)
     if (NOTIFY_COLS[ws]) {
+      // Pre-select reviewers configured in workspace setup for this column
+      const defaultIds = workspaceMeta?.trigger_config?.[ws]?.notify_member_ids || [];
+      const defaultMembers = members?.filter((m) => defaultIds.includes(m.id)) || [];
+      setPendingNotifyDefaults(defaultMembers);
       setPendingStatus(ws);
       setShowNotifyModal(true);
       return;
@@ -601,12 +744,36 @@ export default function TicketDetailPanel({
 
   async function addSubtask() {
     if (!newSubtaskTitle.trim()) return;
+    const body = { title: newSubtaskTitle.trim(), user_id: currentUserId, subtask_type: newSubtaskType };
+    if (newSubtaskType === 'follow_up') {
+      const mentionedIds = extractMentionUserIds(newSubtaskTitle);
+      if (mentionedIds.length > 0) body.tagged_user_id = mentionedIds[0];
+    }
     await fetchAuthJSON(`${API}/tasks/${nodeId}/subtasks/add`, {
       method: 'POST',
-      body: JSON.stringify({ title: newSubtaskTitle.trim() }),
+      body: JSON.stringify(body),
     });
     setNewSubtaskTitle('');
+    setNewSubtaskType('checklist');
     setAddingSubtask(false);
+    await loadNode();
+    qc.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+  }
+
+  async function updateFollowUpStatus(subtaskId, status) {
+    await fetchAuthJSON(`${API}/tasks/${nodeId}/subtasks/${subtaskId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+    await loadNode();
+    qc.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+  }
+
+  async function updateNoteTitle(subtaskId, title) {
+    await fetchAuthJSON(`${API}/tasks/${nodeId}/subtasks/${subtaskId}/title`, {
+      method: 'PATCH',
+      body: JSON.stringify({ title }),
+    });
     await loadNode();
     qc.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
   }
@@ -651,13 +818,39 @@ export default function TicketDetailPanel({
 
   const node = data?.node;
   const subtasks = data?.subtasks || [];
-  const blockedBy = data?.blocked_by || [];
+  const blockedBy = (data?.blocked_by || []).filter(
+    (n) => n.status !== 'resolved' && n.status !== 'done'
+  );
   const blocking = data?.blocking || [];
+  const pendingReview = data?.pending_review || null;
+  const isReviewer = pendingReview?.reviewer_ids?.includes(currentUserId);
+  const hasApproved = pendingReview?.approved_ids?.includes(currentUserId);
   const parent = data?.parent;
   const priority = PRIORITY_CONFIG[node?.priority] || PRIORITY_CONFIG.medium;
   const ticketType = TICKET_TYPE_CONFIG[node?.ticket_type] || TICKET_TYPE_CONFIG.task;
   const owner = members?.find((m) => m.id === node?.owner_id);
-  const completedSubtasks = subtasks.filter((s) => s.done ?? (s.status === 'resolved' || s.workflow_status === 'done')).length;
+  const isSalesTask = workspaceMeta?.template_id === 'sales';
+
+  async function deleteNode() {
+    if (!nodeId || deleting) return;
+    setDeleting(true);
+    try {
+      await fetchAuthJSON(`${API}/tasks/${nodeId}`, { method: 'DELETE' });
+      qc.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+      onClose();
+    } catch (e) {
+      setDeleting(false);
+    }
+  }
+
+  const formatCurrency = (val, cur = 'USD') => {
+    if (!val) return null;
+    try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: cur, maximumFractionDigits: 0 }).format(val); }
+    catch { return `${cur} ${val}`; }
+  };
+  // Notes are not counted — only checklist and follow_up items contribute to the count
+  const countableSubtasks = subtasks.filter((s) => s.subtask_type !== 'note');
+  const completedSubtasks = countableSubtasks.filter((s) => s.done ?? (s.status === 'resolved' || s.workflow_status === 'done')).length;
 
   return (
     <>
@@ -677,15 +870,30 @@ export default function TicketDetailPanel({
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-dos-border shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            {node && (
-              <span
-                style={{ background: ticketType.bg, color: ticketType.color, borderRadius: 5, padding: '2px 7px', fontSize: 10, fontWeight: 700, letterSpacing: '0.04em', flexShrink: 0 }}
-              >
-                {ticketType.label.toUpperCase()}
-              </span>
-            )}
-            {node?.ticket_id && (
-              <span className="text-xs text-dos-muted font-mono shrink-0">{node.ticket_id}</span>
+            {node && isSalesTask && node.company_name ? (
+              <div className="flex items-center gap-1.5 shrink-0">
+                {node.company_logo ? (
+                  <img src={node.company_logo} alt="" className="w-5 h-5 rounded object-cover" />
+                ) : (
+                  <div className="w-5 h-5 rounded bg-dos-accent/15 text-dos-accent flex items-center justify-center" style={{ fontSize: 8, fontWeight: 700 }}>
+                    {(node.company_name || '').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase()}
+                  </div>
+                )}
+                <span className="text-xs font-semibold text-dos-text truncate max-w-[160px]">{node.company_name}</span>
+              </div>
+            ) : (
+              <>
+                {node && (
+                  <span
+                    style={{ background: ticketType.bg, color: ticketType.color, borderRadius: 5, padding: '2px 7px', fontSize: 10, fontWeight: 700, letterSpacing: '0.04em', flexShrink: 0 }}
+                  >
+                    {ticketType.label.toUpperCase()}
+                  </span>
+                )}
+                {node?.ticket_id && (
+                  <span className="text-xs text-dos-muted font-mono shrink-0">{node.ticket_id}</span>
+                )}
+              </>
             )}
             {saving && <span className="text-[10px] text-dos-muted animate-pulse">Saving…</span>}
             {patchError && <span className="text-[10px] text-dos-danger truncate max-w-[200px]" title={patchError}>{patchError}</span>}
@@ -702,11 +910,53 @@ export default function TicketDetailPanel({
                 Wiki
               </button>
             )}
+            {isSalesTask && node && (
+              <button
+                type="button"
+                onClick={deleteNode}
+                disabled={deleting}
+                title="Delete opportunity"
+                className="p-1.5 rounded-lg hover:bg-dos-danger/10 text-dos-muted hover:text-dos-danger transition-colors disabled:opacity-50"
+              >
+                <Trash2 size={13} />
+              </button>
+            )}
             <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-dos-surface2 text-dos-muted hover:text-dos-text transition-colors">
               <X size={15} />
             </button>
           </div>
         </div>
+
+        {/* Pending review banner */}
+        {pendingReview && !loading && (
+          <div className="px-5 py-2.5 border-b border-dos-border bg-dos-warning/5 flex items-center gap-2.5">
+            <span className="text-dos-warning text-sm">⏳</span>
+            <div className="flex-1 min-w-0">
+              <span className="text-xs text-dos-warning font-medium">
+                Awaiting review — {pendingReview.approved_ids.length}/{pendingReview.reviewer_ids.length} approved
+              </span>
+            </div>
+            {isReviewer && !hasApproved && (
+              <button
+                type="button"
+                className="shrink-0 px-3 py-1 text-xs font-medium bg-dos-accent text-white rounded-lg hover:bg-dos-accent/90 transition-colors"
+                onClick={async () => {
+                  await fetchAuthJSON(`${API}/kanban/tasks/${nodeId}/review-approve`, {
+                    method: 'POST',
+                    body: JSON.stringify({ user_id: currentUserId }),
+                  });
+                  await loadNode();
+                  qc.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+                }}
+              >
+                Approve
+              </button>
+            )}
+            {isReviewer && hasApproved && (
+              <span className="shrink-0 text-xs text-dos-success font-medium">✓ Approved</span>
+            )}
+          </div>
+        )}
 
         {loading ? (
           <div className="flex-1 flex items-center justify-center">
@@ -824,39 +1074,49 @@ export default function TicketDetailPanel({
                 </div>
               )}
 
-              {/* Priority */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setShowPriorityMenu((v) => !v)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium ${priority.color} ${priority.bg} border-current/20 hover:opacity-80 transition-opacity`}
-                >
-                  <Flag size={10} />
-                  {priority.label}
-                  <ChevronDown size={10} />
-                </button>
-                {showPriorityMenu && (
-                  <div className="absolute top-full mt-1 left-0 z-50 bg-dos-surface border border-dos-border rounded-xl shadow-xl py-1 min-w-36">
-                    {Object.entries(PRIORITY_CONFIG).map(([key, cfg]) => (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => { setShowPriorityMenu(false); patch({ priority: key }); }}
-                        className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-dos-surface2 transition-colors text-left"
-                      >
-                        <span className={`text-sm ${cfg.color}`}>{cfg.icon}</span>
-                        {cfg.label}
-                        {node.priority === key && <Check size={11} className="ml-auto text-dos-accent" />}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+              {/* Priority — hidden for sales */}
+              {!isSalesTask && (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setShowPriorityMenu((v) => !v)}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium ${priority.color} ${priority.bg} border-current/20 hover:opacity-80 transition-opacity`}
+                  >
+                    <Flag size={10} />
+                    {priority.label}
+                    <ChevronDown size={10} />
+                  </button>
+                  {showPriorityMenu && (
+                    <div className="absolute top-full mt-1 left-0 z-50 bg-dos-surface border border-dos-border rounded-xl shadow-xl py-1 min-w-36">
+                      {Object.entries(PRIORITY_CONFIG).map(([key, cfg]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => { setShowPriorityMenu(false); patch({ priority: key }); }}
+                          className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-dos-surface2 transition-colors text-left"
+                        >
+                          <span className={`text-sm ${cfg.color}`}>{cfg.icon}</span>
+                          {cfg.label}
+                          {node.priority === key && <Check size={11} className="ml-auto text-dos-accent" />}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
-              {/* Story points */}
-              {node.story_points && (
+              {/* Story points — hidden for sales */}
+              {!isSalesTask && node.story_points && (
                 <span className="px-2 py-0.5 rounded-md bg-dos-surface2 border border-dos-border text-xs text-dos-muted font-mono">
                   {node.story_points} pts
+                </span>
+              )}
+
+              {/* Deal value badge — sales only */}
+              {isSalesTask && node.deal_value > 0 && (
+                <span className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs font-semibold text-emerald-600">
+                  <DollarSign size={10} />
+                  {formatCurrency(node.deal_value, node.deal_currency)}
                 </span>
               )}
             </div>
@@ -895,24 +1155,94 @@ export default function TicketDetailPanel({
                 )}
               </div>
 
-              {/* Labels */}
-              <div className="flex items-start gap-3">
-                <div className="flex items-center gap-1.5 text-dos-muted w-28 shrink-0 mt-0.5">
-                  <Tag size={12} />
-                  <span className="text-[11px]">Labels</span>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {(node.labels || []).length > 0 ? (
-                    node.labels.map((label) => (
-                      <span key={label} style={{ background: `${labelColor(label)}20`, color: labelColor(label), border: `1px solid ${labelColor(label)}40`, borderRadius: 4, padding: '1px 7px', fontSize: 11, fontWeight: 500 }}>
-                        {label}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="text-xs text-dos-muted italic">None</span>
+              {/* Sales-specific fields */}
+              {isSalesTask && (
+                <>
+                  {node.contact_name && (
+                    <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-1.5 text-dos-muted w-28 shrink-0">
+                        <User size={12} />
+                        <span className="text-[11px]">Contact</span>
+                      </div>
+                      <span className="text-xs text-dos-text">{node.contact_name}</span>
+                    </div>
                   )}
+                  {node.contact_email && (
+                    <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-1.5 text-dos-muted w-28 shrink-0">
+                        <Mail size={12} />
+                        <span className="text-[11px]">Email</span>
+                      </div>
+                      <a href={`mailto:${node.contact_email}`} className="text-xs text-dos-accent hover:underline">{node.contact_email}</a>
+                    </div>
+                  )}
+                  {node.contact_phone && (
+                    <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-1.5 text-dos-muted w-28 shrink-0">
+                        <Phone size={12} />
+                        <span className="text-[11px]">Phone</span>
+                      </div>
+                      <span className="text-xs text-dos-text">{node.contact_phone}</span>
+                    </div>
+                  )}
+                  {node.product_sold && (
+                    <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-1.5 text-dos-muted w-28 shrink-0">
+                        <Zap size={12} />
+                        <span className="text-[11px]">Product</span>
+                      </div>
+                      <span className="text-xs text-dos-text">{node.product_sold}</span>
+                    </div>
+                  )}
+                  {node.expected_close_date && (
+                    <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-1.5 text-dos-muted w-28 shrink-0">
+                        <Calendar size={12} />
+                        <span className="text-[11px]">Expected Close</span>
+                      </div>
+                      <span className="text-xs text-dos-text">
+                        {new Date(node.expected_close_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                      </span>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* Labels / Category */}
+              {isSalesTask ? (
+                <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-1.5 text-dos-muted w-28 shrink-0">
+                    <Tag size={12} />
+                    <span className="text-[11px]">Category</span>
+                  </div>
+                  {node.company_category ? (() => {
+                    const cat = CATEGORY_CONFIG[node.company_category] || { label: node.company_category, color: '#6B7280' };
+                    return (
+                      <span style={{ background: `${cat.color}18`, color: cat.color, borderRadius: 4, padding: '1px 7px', fontSize: 10, fontWeight: 600 }}>
+                        {cat.label}
+                      </span>
+                    );
+                  })() : <span className="text-xs text-dos-muted italic">—</span>}
                 </div>
-              </div>
+              ) : (
+                <div className="flex items-start gap-3">
+                  <div className="flex items-center gap-1.5 text-dos-muted w-28 shrink-0 mt-0.5">
+                    <Tag size={12} />
+                    <span className="text-[11px]">Labels</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(node.labels || []).length > 0 ? (
+                      node.labels.map((label) => (
+                        <span key={label} style={{ background: `${labelColor(label)}20`, color: labelColor(label), border: `1px solid ${labelColor(label)}40`, borderRadius: 4, padding: '1px 7px', fontSize: 11, fontWeight: 500 }}>
+                          {label}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-xs text-dos-muted italic">None</span>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Parent */}
               {parent && (
@@ -940,7 +1270,7 @@ export default function TicketDetailPanel({
                       <div key={n.id} className="flex items-center gap-1.5 text-xs text-dos-muted">
                         <span className="text-dos-danger">↑</span>
                         <span>Blocked by <span className="text-dos-text">{n.title}</span></span>
-                        <NudgeEscalateButton blockerNodeId={n.id} currentUserId={currentUserId} />
+                        <NudgeEscalateButton blockerNodeId={n.id} blockerOwnerId={n.owner_id} currentUserId={currentUserId} />
                       </div>
                     ))}
                     {blocking.map((n) => (
@@ -970,7 +1300,7 @@ export default function TicketDetailPanel({
             <div className="flex border-b border-dos-border px-5 shrink-0">
               {[
                 { id: 'details', label: 'Details' },
-                { id: 'subtasks', label: `Subtasks${subtasks.length ? ` (${completedSubtasks}/${subtasks.length})` : ''}` },
+                { id: 'subtasks', label: `Subtasks${countableSubtasks.length ? ` (${completedSubtasks}/${countableSubtasks.length})` : ''}` },
                 { id: 'comments', label: `Comments${comments.length ? ` (${comments.length})` : ''}` },
               ].map((tab) => (
                 <button
@@ -1051,16 +1381,19 @@ export default function TicketDetailPanel({
                     </div>
                   )}
 
-                  <LinkedKeyResultsBlock
-                    nodeId={nodeId}
-                    node={node}
-                    okrPlans={okrPlans}
-                    members={members}
-                    currentUserId={currentUserId}
-                    readOnly={false}
-                    patchNode={patch}
-                    syncKRLink={syncKRLink}
-                  />
+                  {/* Linked KRs — hidden for follow-up nodes created from sales subtasks */}
+                  {!node.follow_up_parent_id && (
+                    <LinkedKeyResultsBlock
+                      nodeId={nodeId}
+                      node={node}
+                      okrPlans={okrPlans}
+                      members={members}
+                      currentUserId={currentUserId}
+                      readOnly={false}
+                      patchNode={patch}
+                      syncKRLink={syncKRLink}
+                    />
+                  )}
 
                   {/* Attachments */}
                   <div>
@@ -1132,11 +1465,11 @@ export default function TicketDetailPanel({
 
               {activeTab === 'subtasks' && (
                 <div>
-                  {subtasks.length > 0 && (
+                  {countableSubtasks.length > 0 && (
                     <div className="w-full bg-dos-surface2 rounded-full h-1.5 mb-3">
                       <div
                         className="bg-dos-success h-1.5 rounded-full transition-all"
-                        style={{ width: `${(completedSubtasks / subtasks.length) * 100}%` }}
+                        style={{ width: `${(completedSubtasks / countableSubtasks.length) * 100}%` }}
                       />
                     </div>
                   )}
@@ -1150,7 +1483,7 @@ export default function TicketDetailPanel({
                   {/* AI Suggest button */}
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-[10px] text-dos-muted uppercase tracking-wider">
-                      {subtasks.length > 0 ? `${completedSubtasks}/${subtasks.length} completed` : 'No subtasks yet'}
+                      {countableSubtasks.length > 0 ? `${completedSubtasks}/${countableSubtasks.length} completed` : 'No subtasks yet'}
                     </span>
                     <button
                       type="button"
@@ -1200,7 +1533,7 @@ export default function TicketDetailPanel({
 
                   <div className="space-y-0.5 mb-3">
                     {subtasks.map((s) => (
-                      <SubtaskRow key={s.id} subtask={s} members={members} onToggle={toggleSubtask} />
+                      <SubtaskRow key={s.id} subtask={s} members={members} onToggle={toggleSubtask} onUpdateFollowUpStatus={updateFollowUpStatus} onUpdateNote={updateNoteTitle} currentUserId={currentUserId} />
                     ))}
                     {subtasks.length === 0 && !addingSubtask && (
                       <div className="text-xs text-dos-muted italic py-2">No subtasks yet.</div>
@@ -1208,21 +1541,36 @@ export default function TicketDetailPanel({
                   </div>
 
                   {addingSubtask ? (
-                    <div className="flex items-center gap-2">
-                      <input
-                        autoFocus
-                        className="flex-1 bg-dos-surface2 border border-dos-accent/50 rounded-lg px-3 py-1.5 text-xs text-dos-text focus:outline-none focus:ring-1 focus:ring-dos-accent"
-                        placeholder="Subtask title…"
-                        value={newSubtaskTitle}
-                        onChange={(e) => setNewSubtaskTitle(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === 'Enter') addSubtask(); if (e.key === 'Escape') setAddingSubtask(false); }}
-                      />
-                      <button type="button" onClick={addSubtask} className="p-1.5 rounded-lg bg-dos-accent/10 text-dos-accent hover:bg-dos-accent/20">
-                        <Check size={12} />
-                      </button>
-                      <button type="button" onClick={() => setAddingSubtask(false)} className="p-1.5 rounded-lg hover:bg-dos-surface2 text-dos-muted">
-                        <X size={12} />
-                      </button>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2 relative">
+                        <SubtaskTypeDropdown value={newSubtaskType} onChange={setNewSubtaskType} />
+                        {newSubtaskType === 'follow_up' ? (
+                          <MentionTextarea
+                            value={newSubtaskTitle}
+                            onChange={setNewSubtaskTitle}
+                            candidates={mentionCandidates}
+                            rows={1}
+                            placeholder="Follow-up title… use @ to assign"
+                            aria-label="Follow-up title"
+                            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addSubtask(); } if (e.key === 'Escape') setAddingSubtask(false); }}
+                          />
+                        ) : (
+                          <input
+                            autoFocus
+                            className="flex-1 bg-dos-surface2 border border-dos-accent/50 rounded-lg px-3 py-1.5 text-xs text-dos-text focus:outline-none focus:ring-1 focus:ring-dos-accent"
+                            placeholder={newSubtaskType === 'note' ? 'Note text…' : 'Subtask title…'}
+                            value={newSubtaskTitle}
+                            onChange={(e) => setNewSubtaskTitle(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === 'Enter') addSubtask(); if (e.key === 'Escape') setAddingSubtask(false); }}
+                          />
+                        )}
+                        <button type="button" onClick={addSubtask} className="p-1.5 rounded-lg bg-dos-accent/10 text-dos-accent hover:bg-dos-accent/20">
+                          <Check size={12} />
+                        </button>
+                        <button type="button" onClick={() => setAddingSubtask(false)} className="p-1.5 rounded-lg hover:bg-dos-surface2 text-dos-muted">
+                          <X size={12} />
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     <button
@@ -1434,16 +1782,19 @@ export default function TicketDetailPanel({
         columnLabel={NOTIFY_COLS[pendingStatus] || pendingStatus}
         cardTitle={data?.node?.title || ''}
         members={members}
-        onConfirm={() => {
+        defaultRecipients={pendingNotifyDefaults}
+        onConfirm={(selectedIds) => {
           const ws = pendingStatus;
           setShowNotifyModal(false);
           setPendingStatus(null);
-          commitStatusChange(ws);
+          setPendingNotifyDefaults([]);
+          commitStatusChange(ws, { reviewer_ids: selectedIds });
         }}
         onSkip={() => {
           const ws = pendingStatus;
           setShowNotifyModal(false);
           setPendingStatus(null);
+          setPendingNotifyDefaults([]);
           commitStatusChange(ws);
         }}
       />

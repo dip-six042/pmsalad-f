@@ -21,7 +21,7 @@ const STEPS = [
   { id: 3, label: 'Planning', description: 'Milestones & risks' },
 ];
 
-function TagInput({ values, onChange, placeholder }) {
+export function TagInput({ values, onChange, placeholder }) {
   const [draft, setDraft] = useState('');
   function add() {
     if (draft.trim() && !values.includes(draft.trim())) {
@@ -64,7 +64,7 @@ function matchesMemberQuery(m, q) {
 /**
  * Searchable member picker (filter by email or name). Fixed-position panel avoids modal overflow clipping.
  */
-function StakeholderMemberPicker({ members, value, onChange, excludedIds }) {
+export function StakeholderMemberPicker({ members, value, onChange, excludedIds }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const anchorRef = useRef(null);

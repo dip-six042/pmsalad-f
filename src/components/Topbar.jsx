@@ -29,6 +29,7 @@ function NotificationBellButton({ currentUserId, notifications, onOpen }) {
   const mine = notifications.filter((n) => n.user_id === currentUserId);
   const unread = mine.filter((n) => !n.read).length;
   const badgeText = unread > 99 ? '99+' : String(unread);
+  const hasUnread = unread > 0;
 
   return (
     <button
@@ -36,14 +37,35 @@ function NotificationBellButton({ currentUserId, notifications, onOpen }) {
       onClick={onOpen}
       className="relative w-8 h-8 flex items-center justify-center rounded-lg hover:bg-dos-surface2 text-dos-muted transition-all"
       title="Notifications"
-      aria-label={`Notifications${unread > 0 ? `, ${unread} unread` : ''}`}
+      aria-label={`Notifications${hasUnread ? `, ${unread} unread` : ''}`}
     >
-      <Bell size={14} />
-      {unread > 0 && (
+      <span
+        className="inline-flex"
+        style={{
+          transformOrigin: '50% 0%',
+          animation: hasUnread ? 'bellRing 1.6s ease-in-out infinite' : 'none',
+        }}
+      >
+        <Bell size={14} />
+      </span>
+      {hasUnread && (
         <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-dos-danger text-white text-[9px] leading-4 font-semibold text-center">
           {badgeText}
         </span>
       )}
+      <style>{`
+        @keyframes bellRing {
+          0%, 60%, 100% { transform: rotate(0deg); }
+          5%  { transform: rotate(14deg); }
+          10% { transform: rotate(-12deg); }
+          15% { transform: rotate(10deg); }
+          20% { transform: rotate(-8deg); }
+          25% { transform: rotate(6deg); }
+          30% { transform: rotate(-4deg); }
+          35% { transform: rotate(2deg); }
+          40% { transform: rotate(0deg); }
+        }
+      `}</style>
     </button>
   );
 }

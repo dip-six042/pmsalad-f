@@ -159,9 +159,19 @@ export function resolveWorkspaceRoleFromStoredUser(stored, teamMembers) {
 
 /**
  * Route access: contributors lose org governance + leadership-only analytics.
+ * Meetings AI is gated on per-workspace project ownership, not workspace role.
  */
-export function isRouteAllowed(workspaceRole, pathname) {
+export function isRouteAllowed(workspaceRole, pathname, opts = {}) {
   const p = pathname || '/';
+  const { isWorkspaceOwner = false } = opts;
+
+  // Meetings AI + meeting tooling — workspace-owner-only (owns ≥ 1 project).
+  const meetingsAi =
+    p.startsWith('/workflow/meetings') ||
+    p === '/meeting-extract' ||
+    p.startsWith('/meeting-search');
+  if (meetingsAi) return isWorkspaceOwner;
+
   if (hasOrgWideScope(workspaceRole)) return true;
 
   const governance = p.startsWith('/governance/');
@@ -175,13 +185,8 @@ export function isRouteAllowed(workspaceRole, pathname) {
     return LEADERSHIP_WORKSPACE_ROLES.includes(workspaceRole);
   }
 
-  // Meetings AI + Quarterly plan — same bar as sidebar (managers/leads and above, not contributors)
-  const managersOnlyMeetingsAndQuarterly =
-    p.startsWith('/workflow/meetings') ||
-    p === '/meeting-extract' ||
-    p.startsWith('/meeting-search') ||
-    p.startsWith('/intelligence/quarterly');
-  if (managersOnlyMeetingsAndQuarterly) {
+  // Quarterly plan — managers/leads and above, not contributors.
+  if (p.startsWith('/intelligence/quarterly')) {
     return MEETINGS_AI_MANAGERS_ROLES.includes(workspaceRole);
   }
 
@@ -193,4 +198,15 @@ export function navItemAllowed(workspaceRole, item) {
   const req = item.requiredWorkspaceRoles;
   if (!req || !req.length) return true;
   return req.includes(workspaceRole);
+}
+
+/**
+ * True if the current user owns at least one project in the tenant. Used to
+ * gate Meetings AI, which is restricted to per-workspace owners.
+ */
+export function isPerWorkspaceOwner(currentUserId, projects = []) {
+  if (!currentUserId) return false;
+  return (projects || []).some(
+    (p) => String(p.owner_id || '') === String(currentUserId)
+  );
 }

@@ -763,37 +763,43 @@ function InterpretedQueryBar({ intent, plan, onRerun }) {
 
 // ── LOADING STAGES ─────────────────────────────────────────────────────────────
 function LoadingStages({ stage }) {
+  const active = LOADING_STAGES[stage];
+  const ActiveIcon = active?.icon ?? Activity;
   return (
-    <div className="bg-dos-surface border border-dos-border rounded-2xl p-6">
-      <div className="space-y-3">
+    <div className="py-4 px-1 space-y-3">
+      {/* Compact step rail */}
+      <div className="flex items-center gap-0">
         {LOADING_STAGES.map((s, i) => {
-          const Icon = s.icon;
-          const done    = i < stage;
-          const active  = i === stage;
-          const pending = i > stage;
+          const done = i < stage;
+          const isActive = i === stage;
           return (
-            <div key={i} className={`flex items-center gap-3 transition-all duration-300 ${pending ? 'opacity-25' : ''}`}>
-              <div className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 transition-all
-                ${done    ? 'bg-emerald-500/20 border border-emerald-500/30' :
-                  active  ? 'bg-dos-accent/25 border border-dos-accent/50 animate-pulse' :
-                  'bg-dos-surface2 border border-dos-border'}`}>
+            <React.Fragment key={i}>
+              <div className={`w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 transition-all duration-300
+                ${done    ? 'bg-emerald-500/20' :
+                  isActive ? 'bg-dos-accent/20 ring-1 ring-dos-accent/40' :
+                  'bg-dos-border/50'}`}>
                 {done
-                  ? <CheckCircle className="w-4 h-4 text-emerald-400" />
-                  : <Icon className={`w-3.5 h-3.5 ${active ? 'text-dos-accent' : 'text-dos-muted'}`} />
+                  ? <CheckCircle className="w-3 h-3 text-emerald-400" />
+                  : <span className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-dos-accent' : 'bg-dos-muted/30'}`} />
                 }
               </div>
-              <span className={`text-sm ${active ? 'text-dos-text' : done ? 'text-dos-muted line-through decoration-dos-border' : 'text-dos-muted'}`}>
-                {s.label}
-              </span>
-              {active && (
-                <div className="ml-auto flex gap-0.5">
-                  {[0,1,2].map(j => <div key={j} className="w-1 h-1 rounded-full bg-dos-accent animate-bounce" style={{ animationDelay: `${j * 150}ms` }} />)}
-                </div>
+              {i < LOADING_STAGES.length - 1 && (
+                <div className={`flex-1 h-px mx-1 transition-colors duration-500 ${done ? 'bg-emerald-500/30' : 'bg-dos-border'}`} />
               )}
-            </div>
+            </React.Fragment>
           );
         })}
       </div>
+      {/* Active stage label */}
+      {active && (
+        <div className="flex items-center gap-2 text-xs text-dos-muted">
+          <ActiveIcon className="w-3.5 h-3.5 text-dos-accent" />
+          <span className="text-dos-text font-medium">{active.label}</span>
+          <div className="flex gap-0.5 ml-1">
+            {[0,1,2].map(j => <div key={j} className="w-1 h-1 rounded-full bg-dos-accent/60 loading-dot" style={{ animationDelay: `${j * 0.2}s` }} />)}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -801,6 +807,7 @@ function LoadingStages({ stage }) {
 // ── RESULT CARD ───────────────────────────────────────────────────────────────
 function ResultCard({ result, index, onSave, onDrill }) {
   const [showExplanation, setShowExplanation] = useState(false);
+  const [showFullQuery, setShowFullQuery] = useState(false);
   const navigate = useNavigate();
 
   if (!result) return null;
@@ -818,7 +825,11 @@ function ResultCard({ result, index, onSave, onDrill }) {
       {/* Header */}
       <div className="flex items-start gap-3 px-5 py-4 border-b border-dos-border">
         <div className="flex-1 min-w-0">
-          <div className="text-sm font-medium text-dos-text truncate">"{query}"</div>
+          <div
+            className={`text-sm font-medium text-dos-text ${showFullQuery ? 'whitespace-normal' : 'truncate'} ${query?.length > 60 ? 'cursor-pointer' : ''}`}
+            onClick={() => query?.length > 60 && setShowFullQuery(v => !v)}
+            title={showFullQuery ? '' : query}
+          >"{query}"</div>
           <div className="flex items-center gap-2 mt-1 flex-wrap">
             {result_mode && (
               <span className="text-xs bg-dos-surface2 border border-dos-border rounded-md px-1.5 py-0.5 text-dos-muted">
@@ -1371,10 +1382,10 @@ export default function InsightsNarratives() {
             const Icon = tab.icon;
             return (
               <button key={tab.id} onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px
+                className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px rounded-t-lg
                   ${activeTab === tab.id
-                    ? 'border-dos-accent text-dos-accent'
-                    : 'border-transparent text-dos-muted hover:text-dos-text'}`}>
+                    ? 'border-dos-accent text-dos-accent bg-dos-accent/5'
+                    : 'border-transparent text-dos-muted hover:text-dos-text hover:bg-dos-surface2/60'}`}>
                 <Icon className="w-4 h-4" />
                 {tab.label}
               </button>
@@ -1417,12 +1428,30 @@ export default function InsightsNarratives() {
               </div>
             </form>
 
+            {/* Suggested queries — only shown when backend returns prompts */}
+            {suggestedPrompts.length > 0 && (
+              <div>
+                <div className="text-xs font-medium text-dos-muted mb-2 flex items-center gap-1.5">
+                  <Lightbulb className="w-3.5 h-3.5" />
+                  Suggested
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {suggestedPrompts.slice(0, 6).map((prompt, i) => (
+                    <button key={i} onClick={() => { runQuery(prompt); setQueryInput(''); }}
+                      className="text-xs bg-dos-surface border border-dos-border hover:border-dos-accent/35 hover:bg-dos-surface2 text-dos-muted hover:text-dos-text rounded-lg px-3 py-1.5 transition-colors text-left max-w-xs truncate">
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Query history */}
             {queryHistory.length > 0 && (
               <div>
                 <div className="text-xs font-medium text-dos-muted mb-2.5 flex items-center gap-1.5">
                   <History className="w-3.5 h-3.5" />
-                  Recent queries
+                  Recent
                 </div>
                 <div className="space-y-1">
                   {queryHistory.slice(0, 8).map((q, i) => (
@@ -1449,13 +1478,15 @@ export default function InsightsNarratives() {
 
             {/* Results */}
             {!isLoading && results.length === 0 && (
-              <div className="text-center py-16">
-                <BarChart2 className="w-12 h-12 text-dos-muted mx-auto mb-4" />
-                <div className="text-dos-muted">No results yet. Ask a question above.</div>
-                <div className="mt-4 flex flex-wrap justify-center gap-2">
-                  {['Show blocked tasks by team', 'Which approvals are aging?', 'Show centrality scores'].map(p => (
+              <div className="py-12 space-y-4">
+                <div className="text-xs font-medium text-dos-muted flex items-center gap-1.5">
+                  <Lightbulb className="w-3.5 h-3.5" />
+                  Try one of these
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {['Show blocked tasks by team', 'Which approvals are aging?', 'Show centrality scores', 'Compare planned vs actual by phase'].map(p => (
                     <button key={p} onClick={() => runQuery(p)}
-                      className="text-xs bg-dos-accent/15 hover:bg-dos-accent/25 text-dos-accent border border-dos-accent/25 rounded-lg px-3 py-1.5 transition-colors">
+                      className="text-xs bg-dos-surface border border-dos-border hover:border-dos-accent/35 hover:bg-dos-surface2 text-dos-muted hover:text-dos-text rounded-lg px-3 py-2 transition-colors">
                       {p}
                     </button>
                   ))}
@@ -1549,10 +1580,8 @@ export default function InsightsNarratives() {
                         <span className="text-[9px] font-semibold text-amber-400 uppercase tracking-wider">Pro</span>
                       </div>
                     )}
-                    <div className="flex items-center gap-2.5 mb-2">
-                      <div className={`w-8 h-8 rounded-xl ${pack.bg} border ${pack.border} flex items-center justify-center flex-shrink-0`}>
-                        <Icon className={`w-4 h-4 ${pack.color}`} />
-                      </div>
+                    <div className="flex items-center gap-2 mb-2">
+                      <Icon className={`w-4 h-4 ${pack.color} flex-shrink-0`} />
                       <span className={`text-sm font-semibold ${pack.color}`}>{pack.label}</span>
                     </div>
                     <div className="text-xs text-dos-muted leading-relaxed">{pack.query}</div>
@@ -1578,10 +1607,10 @@ export default function InsightsNarratives() {
         {activeTab === 'saved' && (
           <div className="w-full max-w-none min-w-0">
             {savedWidgets.length === 0 ? (
-              <div className="text-center py-16">
-                <Star className="w-12 h-12 text-dos-muted mx-auto mb-4" />
-                <div className="text-dos-muted">No saved widgets yet.</div>
-                <div className="text-xs text-dos-muted mt-1">Run a query and click the save icon to add it here.</div>
+              <div className="py-14 flex flex-col items-center gap-2">
+                <Star className="w-8 h-8 text-dos-muted/40" />
+                <div className="text-sm font-medium text-dos-text">No saved queries</div>
+                <div className="text-xs text-dos-muted">Run a query and hit the save icon — it reappears here for instant rerun.</div>
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

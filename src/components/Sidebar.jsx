@@ -12,7 +12,7 @@ import {
   ALL_WORKSPACE_ROLES,
   ORG_FULL_ACCESS_ROLES,
   LEADERSHIP_WORKSPACE_ROLES,
-  MEETINGS_AI_MANAGERS_ROLES,
+  isPerWorkspaceOwner,
 } from '../lib/workspaceRole';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
 import { useWorkspaceData } from '../data/useWorkspaceData';
@@ -41,7 +41,7 @@ const NAV = [
     id: 'workflow',
     label: 'Workflow',
     items: [
-      { label: 'Meetings AI', path: '/workflow/meetings', icon: MeetingsAIIcon, requiredWorkspaceRoles: MEETINGS_AI_MANAGERS_ROLES },
+      { label: 'Meetings AI', path: '/workflow/meetings', icon: MeetingsAIIcon, requiredWorkspaceRoles: ALL, requireWorkspaceOwnership: true },
       { label: 'Approvals', path: '/workflow/approvals', icon: ApprovalsIcon, requiredWorkspaceRoles: ALL },
       { label: 'Escalations', path: '/workflow/escalations', icon: EscalationsIcon, requiredWorkspaceRoles: ALL },
     ],
@@ -70,8 +70,12 @@ const NAV = [
   },
 ];
 
-function SectionGroup({ group, location, collapsed, workspaceRole, badgeMap = {} }) {
-  const visibleItems = group.items.filter((i) => navItemAllowed(workspaceRole, i));
+function SectionGroup({ group, location, collapsed, workspaceRole, badgeMap = {}, isOwner = false }) {
+  const visibleItems = group.items.filter((i) => {
+    if (!navItemAllowed(workspaceRole, i)) return false;
+    if (i.requireWorkspaceOwnership && !isOwner) return false;
+    return true;
+  });
   if (visibleItems.length === 0) return null;
 
   const [open, setOpen] = useState(true);
@@ -171,7 +175,16 @@ function WorkspaceNavItem({ project, location, collapsed, isFirst }) {
           emoji || '⚙️'
         )}
       </div>
-      {!collapsed && <span className="truncate leading-tight">{label}</span>}
+      {!collapsed && (
+        <span className="truncate leading-tight flex items-center gap-1.5 min-w-0">
+          <span className="truncate">{label}</span>
+          {project.workspace_status === 'archived' && (
+            <span className="text-[8px] uppercase tracking-wider px-1 py-0.5 rounded bg-dos-muted/20 text-dos-muted shrink-0">
+              Archived
+            </span>
+          )}
+        </span>
+      )}
     </Link>
   );
 }
@@ -279,18 +292,29 @@ export default function Sidebar() {
 
   const myWorkspaces = (data?.projects || []).filter((p) => {
     if (!p.has_workspace) return false;
+    // Archived workspaces: only the owner can still see them in sidebar (with an Archived label)
+    if (p.workspace_status === 'archived' && p.owner_id !== currentUserId) return false;
     if (p.owner_id === currentUserId) return true;
     const ids = p.workspace_contributor_ids || [];
     return ids.length === 0 || ids.includes(currentUserId);
   });
 
+  const isOwner = isPerWorkspaceOwner(currentUserId, data?.projects || []);
+
   const myTasksCount = (data?.tasks || []).filter(
     (n) => n.owner_id === currentUserId && n.status !== 'resolved' && !n.parent_node_id,
   ).length;
+  // Match the Approvals page's "Organization queue" — pending approvals or
+  // approval gates that are NOT personally assigned to the current user
+  // (those live in My Tasks).
   const approvalsCount = (data?.tasks || []).filter((n) => {
-    if (n.status === 'pending_approval') return true;
-    const isGate = n.type === 'approval_gate' || n.type === 'approval_need' || n.status === 'blocked';
-    return isGate && (n.owner_id === currentUserId || n.requester_id === currentUserId);
+    const isApproval =
+      n.status === 'pending_approval' ||
+      n.type === 'approval_gate' ||
+      n.type === 'approval_need';
+    if (!isApproval) return false;
+    if (n.status === 'resolved') return false;
+    return n.owner_id !== currentUserId;
   }).length;
   const escalationsCount = (data?.escalations || []).filter((e) =>
     e?.status !== 'resolved' && e?.status !== 'closed' && e?.status !== 'done'
@@ -415,6 +439,7 @@ export default function Sidebar() {
               collapsed={sidebarCollapsed}
               workspaceRole={workspaceRole}
               badgeMap={badgeMap}
+              isOwner={isOwner}
             />
             {group.id === 'execution' && myWorkspaces.length > 0 && (
               <div className="mb-1">

@@ -17,6 +17,7 @@ import {
   Calendar, ChevronRight, ChevronDown, Briefcase, X,
 } from 'lucide-react';
 import { useWorkspaceData, useHealthCheck, apiPost } from '../data/useWorkspaceData';
+import { fetchAuthJSON, API } from '../lib/apiClient';
 import { useApp } from '../context/AppContext';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
 import {
@@ -755,12 +756,7 @@ function MeetingReviewCards({ currentUserId }) {
   const fetchReviews = useCallback(async () => {
     if (!currentUserId) return;
     try {
-      const res = await fetch(`/api/meeting/reviews?user_id=${currentUserId}&status=pending`);
-      if (!res.ok) {
-        console.warn('[MeetingReviewCards] fetch failed:', res.status, res.statusText);
-        return;
-      }
-      const data = await res.json();
+      const data = await fetchAuthJSON(`${API}/meeting/reviews?user_id=${currentUserId}&status=pending`);
       console.debug('[MeetingReviewCards] fetched for', currentUserId, '→', data.reviews?.length ?? 0, 'pending');
       const incoming = data.reviews || [];
       setReviews(incoming);

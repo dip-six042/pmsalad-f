@@ -7,8 +7,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   X, ExternalLink, AlertTriangle, CheckCircle, Clock, Circle,
   User, Calendar, GitBranch, FileText, Trash2, Bell,
-  AlertCircle, Mail, ChevronDown, MessageSquare, Link2, Plus,
+  AlertCircle, Mail, ChevronDown, MessageSquare, Link2, Plus, Pencil,
 } from 'lucide-react';
+import CreateTicketModal from './CreateTicketModal';
 import { useApp } from '../context/AppContext';
 import { useWorkspaceData, API, BOOTSTRAP_QUERY_KEY } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
@@ -21,6 +22,7 @@ import UserAvatar from './UserAvatar';
 import LinkedKeyResultsBlock from './LinkedKeyResultsBlock';
 import WikiDraftModal, { hasWikiContent } from './WikiDraftModal';
 import DestructiveConfirmDialog from './DestructiveConfirmDialog';
+import NodeSuggestionsPanel from './NodeSuggestionsPanel';
 
 // ── Status config ─────────────────────────────────────────────────────────────
 const STATUS_CONFIG = {
@@ -62,7 +64,7 @@ function TypeChip({ type }) {
 }
 
 // ── Owner edit row ────────────────────────────────────────────────────────────
-function OwnerRow({ owner, members, onSave, readOnly, canClaim, canEditAssignment, currentUserId }) {
+function OwnerRow({ owner, members, onSave, readOnly, canClaim, canEditAssignment, currentUserId, onClaim }) {
   const [editing, setEditing] = useState(false);
   const [selected, setSelected] = useState(owner?.id || '');
 
@@ -92,10 +94,7 @@ function OwnerRow({ owner, members, onSave, readOnly, canClaim, canEditAssignmen
               {/* Claim button: unassigned + workspace member + not read-only */}
               {!owner && canClaim && !readOnly && (
                 <button
-                  onClick={() => {
-                    const me = members.find((m) => m.id === currentUserId);
-                    if (me) onSave(me);
-                  }}
+                  onClick={() => onClaim?.()}
                   className="text-[10px] px-2.5 py-1 rounded-md bg-dos-accent/10 text-dos-accent border border-dos-accent/30 hover:bg-dos-accent/20 font-semibold transition-all"
                 >
                   Claim
@@ -369,6 +368,7 @@ function OverviewTab({
   okrPlans, patchNodeKR, syncKRLinkKR, patchDescription, allowDescriptionEdit = true,
   canEditOwnerAssignment = false,
   isWorkspaceMember = false,
+  onClaimTask,
 }) {
   const { T } = useTerminology();
   const [descDraft, setDescDraft] = useState(node.description || '');
@@ -407,6 +407,7 @@ function OverviewTab({
           canClaim={isWorkspaceMember && !owner}
           canEditAssignment={canEditOwnerAssignment}
           currentUserId={currentUserId}
+          onClaim={onClaimTask}
         />
 
         {/* Reporter row — project owner */}
@@ -491,10 +492,7 @@ function OverviewTab({
         </div>
       )}
 
-      {/* Subtasks */}
-      {node.type === 'internal' && (
-        <SubtasksSection node={node} allNodes={allNodes} />
-      )}
+      {/* Subtasks are managed in the workspace ticket view — not duplicated here */}
 
       <LinkedKeyResultsBlock
         nodeId={node.id}
@@ -507,25 +505,12 @@ function OverviewTab({
         syncKRLink={syncKRLinkKR}
       />
 
-      {/* Duplicate warnings */}
-      {node.potential_duplicates?.length > 0 && (
-        <div className="px-3 py-3 bg-dos-warning/5 border border-dos-warning/30 rounded-xl">
-          <div className="text-[10px] text-dos-warning font-bold uppercase tracking-wider mb-2">
-            ⚠ Possible Duplicates
-          </div>
-          <div className="space-y-1.5">
-            {node.potential_duplicates.map((d, i) => (
-              <div key={i} className="flex items-center justify-between gap-2 text-xs">
-                <span className="text-dos-text truncate">{d.existing_title}</span>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-dos-warning/70">{d.similarity}%</span>
-                  <span className="text-[10px] text-dos-muted">existing {T}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      {/* AI Suggestions — duplicate merges, status/priority/description updates */}
+      <NodeSuggestionsPanel
+        nodeId={node.id}
+        currentUserId={currentUserId}
+        canAct={!readOnly && (node.owner_id === currentUserId || node.requester_id === currentUserId)}
+      />
     </div>
   );
 }
@@ -665,6 +650,10 @@ export default function TaskDrawer() {
   const [optimisticStatusByTask, setOptimisticStatusByTask] = useState({});
   const [statusUpdateError, setStatusUpdateError] = useState('');
   const [showWikiModal, setShowWikiModal] = useState(false);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [showClaimConfirm, setShowClaimConfirm] = useState(false);
+  const [claiming, setClaiming] = useState(false);
+  const [claimError, setClaimError] = useState('');
   const statusMenuRef = useRef(null);
 
   const rawNode = drawerTaskId ? (data?.tasks || []).find((n) => n.id === drawerTaskId) : null;
@@ -698,6 +687,29 @@ export default function TaskDrawer() {
       body: JSON.stringify({ owner_id: member?.id || null, user_id: currentUserId }),
     });
     await queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+  }
+
+  async function handleClaimTask() {
+    if (!node?.id || !currentUserId) return;
+    setClaiming(true);
+    setClaimError('');
+    try {
+      const res = await fetchAuthJSON(`${API}/tasks/${node.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ owner_id: currentUserId, user_id: currentUserId }),
+      });
+      if (res?.error) {
+        setClaimError(res.message || 'This task has already been claimed by another contributor.');
+      } else {
+        setOwnerOverride(node.id, members.find((m) => m.id === currentUserId) || { id: currentUserId });
+        await queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+        setShowClaimConfirm(false);
+      }
+    } catch (err) {
+      setClaimError(err?.message || 'This task has already been claimed by another contributor.');
+    } finally {
+      setClaiming(false);
+    }
   }
 
   async function patchNodeKR(fields) {
@@ -898,11 +910,9 @@ export default function TaskDrawer() {
   const blockingCount  = node ? allNodes.filter((n) => (n.depends_on || []).includes(node.id)).length : 0;
   const connectionCount = blockedByCount + blockingCount;
 
-  const commentCount = (node?.comments || []).length;
   const TABS = [
-    { id: 'overview',     label: 'Overview' },
-    { id: 'comments',     label: `Comments${commentCount ? ` (${commentCount})` : ''}` },
-    { id: 'connections',  label: `Connections${connectionCount ? ` (${connectionCount})` : ''}` },
+    { id: 'overview',    label: 'Overview' },
+    { id: 'connections', label: `Connections${connectionCount ? ` (${connectionCount})` : ''}` },
   ];
 
   return (
@@ -928,12 +938,24 @@ export default function TaskDrawer() {
               <div className="text-sm text-dos-muted">{TC} not found</div>
             )}
           </div>
-          <button
-            onClick={closeDrawer}
-            className="w-7 h-7 rounded-md flex items-center justify-center text-dos-muted hover:text-dos-text hover:bg-dos-surface2 transition-all shrink-0"
-          >
-            <X size={15} />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {/* Edit button — only for assignee or workspace owner */}
+            {node && (node.owner_id === currentUserId || isWorkspaceOwner) && (
+              <button
+                onClick={() => setShowEditModal(true)}
+                title="Edit task"
+                className="w-7 h-7 rounded-md flex items-center justify-center text-dos-muted hover:text-dos-accent hover:bg-dos-surface2 transition-all"
+              >
+                <Pencil size={13} />
+              </button>
+            )}
+            <button
+              onClick={closeDrawer}
+              className="w-7 h-7 rounded-md flex items-center justify-center text-dos-muted hover:text-dos-text hover:bg-dos-surface2 transition-all"
+            >
+              <X size={15} />
+            </button>
+          </div>
         </div>
 
         {/* Tabs */}
@@ -976,10 +998,8 @@ export default function TaskDrawer() {
                 patchDescription={patchNodeDescription}
                 allowDescriptionEdit
                 isWorkspaceMember={isWorkspaceMember}
+                onClaimTask={() => setShowClaimConfirm(true)}
               />
-            )}
-            {activeTab === 'comments' && (
-              <CommentsTab node={node} members={members} currentUserId={currentUserId} />
             )}
             {activeTab === 'connections' && (
               <ConnectionsTab node={node} allNodes={allNodes} openDrawer={openDrawer} />
@@ -1124,6 +1144,60 @@ export default function TaskDrawer() {
           onClose={() => setShowWikiModal(false)}
           onSaved={() => {}}
         />
+      )}
+
+      {/* Edit task modal */}
+      {showEditModal && node && (
+        <CreateTicketModal
+          editMode
+          taskId={node.id}
+          initialValues={node}
+          members={members}
+          workspaceMembers={members}
+          currentUserId={currentUserId}
+          onClose={() => setShowEditModal(false)}
+          onSaved={async () => {
+            setShowEditModal(false);
+            await queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+          }}
+        />
+      )}
+
+      {/* Claim task confirmation */}
+      {showClaimConfirm && node && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => { if (!claiming) setShowClaimConfirm(false); }} />
+          <div className="relative w-full max-w-sm bg-dos-surface border border-dos-border rounded-2xl shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-dos-border">
+              <h3 className="text-sm font-semibold text-dos-text">Claim this task?</h3>
+              <p className="text-[11px] text-dos-muted mt-0.5 truncate">{node.title}</p>
+            </div>
+            <div className="px-5 py-4 text-xs text-dos-muted leading-relaxed">
+              Claiming will assign this task to you and give you editing permissions.
+            </div>
+            {claimError && (
+              <div className="mx-5 mb-3 text-[11px] text-dos-danger bg-dos-danger/10 border border-dos-danger/25 rounded-lg px-2.5 py-1.5">
+                {claimError}
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-dos-border">
+              <button
+                onClick={() => { setShowClaimConfirm(false); setClaimError(''); }}
+                disabled={claiming}
+                className="px-3 py-1.5 text-xs text-dos-muted hover:text-dos-text transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleClaimTask}
+                disabled={claiming}
+                className="px-4 py-1.5 bg-dos-accent text-white rounded-lg text-xs font-medium hover:bg-dos-accent/90 transition-colors disabled:opacity-50"
+              >
+                {claiming ? 'Claiming…' : 'Claim Task'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </>
   );

@@ -1,12 +1,13 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Map, Plus, AlertTriangle, CheckCircle, Clock, Layers, ChevronRight, BarChart2 } from 'lucide-react';
+import { Map, Plus, AlertTriangle, CheckCircle, Clock, Layers, ChevronRight, BarChart2, ChevronDown } from 'lucide-react';
 import { useWorkspaceData, API, BOOTSTRAP_QUERY_KEY } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
 import { useApp } from '../context/AppContext';
 import { PageHeader } from '../components/SharedComponents';
 import NewProjectModal from '../components/NewProjectModal';
+import NewCampaignModal from '../components/NewCampaignModal';
 import SetupWorkspaceModal from '../components/SetupWorkspaceModal';
 import AssistantFab from '../components/AssistantFab';
 import { useWorkspaceViewScope, useLeadershipCapabilities, deptMatches } from '../hooks/useWorkspaceScope';
@@ -143,7 +144,9 @@ export default function Projects() {
   const [viewScope, setViewScope] = useWorkspaceViewScope();
   const { canBroadenScope, broadScopeTarget } = useLeadershipCapabilities();
   const [showNewModal, setShowNewModal] = useState(false);
-  const [pendingWorkspace, setPendingWorkspace] = useState(null); // { projectId, project }
+  const [showCampaignModal, setShowCampaignModal] = useState(false);
+  const [showCreateDropdown, setShowCreateDropdown] = useState(false);
+  const [pendingWorkspace, setPendingWorkspace] = useState(null); // { projectId, project, preferredTemplate? }
   const [deptFilter, setDeptFilter] = useState('all');
 
   // Reset dept filter whenever the active user changes
@@ -221,14 +224,39 @@ export default function Projects() {
             canShow={canBroadenScope}
             broadScopeTarget={broadScopeTarget}
           />
-          <button
-            type="button"
-            onClick={() => setShowNewModal(true)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-dos-accent text-white text-xs font-medium hover:bg-dos-accent/80 transition-all"
-          >
-            <Plus size={12} />
-            New Project
-          </button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowCreateDropdown((v) => !v)}
+              onBlur={() => setTimeout(() => setShowCreateDropdown(false), 150)}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-dos-accent text-white text-xs font-medium hover:bg-dos-accent/80 transition-all"
+            >
+              <Plus size={12} />
+              New
+              <ChevronDown size={10} className={`transition-transform ${showCreateDropdown ? 'rotate-180' : ''}`} />
+            </button>
+            {showCreateDropdown && (
+              <div className="absolute right-0 top-full mt-1 w-52 rounded-lg border border-dos-border bg-dos-surface shadow-xl z-50 py-1 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => { setShowCreateDropdown(false); setShowNewModal(true); }}
+                  className="w-full text-left px-3.5 py-2.5 text-xs text-dos-text hover:bg-dos-accent/10 transition-colors flex items-center gap-2"
+                >
+                  <span className="text-sm">⚙️</span>
+                  <span><span className="font-medium">New Project</span><br /><span className="text-[10px] text-dos-muted">Engineering, product, or general</span></span>
+                </button>
+                <div className="h-px bg-dos-border mx-2" />
+                <button
+                  type="button"
+                  onClick={() => { setShowCreateDropdown(false); setShowCampaignModal(true); }}
+                  className="w-full text-left px-3.5 py-2.5 text-xs text-dos-text hover:bg-dos-accent/10 transition-colors flex items-center gap-2"
+                >
+                  <span className="text-sm">💼</span>
+                  <span><span className="font-medium">New Campaign</span><br /><span className="text-[10px] text-dos-muted">Sales pipeline &amp; CRM flow</span></span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </PageHeader>
 
@@ -314,10 +342,24 @@ export default function Projects() {
           }}
         />
       )}
+      {showCampaignModal && (
+        <NewCampaignModal
+          members={members}
+          onClose={() => setShowCampaignModal(false)}
+          onSuccess={(result) => {
+            setShowCampaignModal(false);
+            queryClient.invalidateQueries({ queryKey: ['projects', currentUserId] });
+            if (result?.launchWorkspace && result.project) {
+              setPendingWorkspace({ projectId: result.projectId, project: result.project, preferredTemplate: result.preferredTemplate });
+            }
+          }}
+        />
+      )}
       {pendingWorkspace && (
         <SetupWorkspaceModal
           projectId={pendingWorkspace.projectId}
           project={pendingWorkspace.project}
+          preferredTemplate={pendingWorkspace.preferredTemplate}
           onClose={() => setPendingWorkspace(null)}
           onSuccess={() => {
             setPendingWorkspace(null);

@@ -12,7 +12,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Filter, AlertTriangle, Clock, CheckCircle, Circle, Plus, X, Home, ChevronDown, RotateCcw, ChevronsRight, PenLine, ArrowLeft, Sparkles, MapPin, PanelRight, Bell, Mail } from 'lucide-react';
+import { Filter, AlertTriangle, Clock, CheckCircle, Circle, Plus, X, Home, ChevronDown, RotateCcw, ChevronsRight, PenLine, ArrowLeft, Sparkles, MapPin, PanelRight, Bell, Mail, Trash2 } from 'lucide-react';
 import { apiPost, API, useWorkspaceData, BOOTSTRAP_QUERY_KEY } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
 import { useApp } from '../context/AppContext';
@@ -22,6 +22,7 @@ import { WORKSPACE_ROLE } from '../lib/workspaceRole';
 import { OPEN_TASK_STORAGE_KEY } from '../lib/notificationNavigation';
 import { useTerminology } from '../hooks/useTerminology';
 import UserAvatar from '../components/UserAvatar';
+import DestructiveConfirmDialog from '../components/DestructiveConfirmDialog';
 
 // ── Read a CSS variable from :root ────────────────────────────────────────────
 function cssVar(name) {
@@ -131,7 +132,13 @@ function DependencyNode({ data, selected }) {
   if (data.nodeType === 'root') {
     return (
       <div
-        onClick={() => data.onOpen?.(data.id)}
+        onClick={() => {
+          if (data.projectId) {
+            navigate(`/execution/projects/${data.projectId}`);
+          } else {
+            data.onOpen?.(data.id);
+          }
+        }}
         style={{
           background: cssVar('--dos-exec-task-bg'),
           border: `2px solid ${vis.accent}`,
@@ -192,6 +199,15 @@ function DependencyNode({ data, selected }) {
         <div className="flex items-center gap-1.5">
           {isApproval && isOverdue && (
             <span style={{ color: '#F59E0B', fontSize: 8, fontWeight: 700, background: 'rgba(245,158,11,0.15)', padding: '1px 5px', borderRadius: 3 }}>OVERDUE</span>
+          )}
+          {data.onDeleteNode && selected && (
+            <button
+              onClick={(e) => { e.stopPropagation(); data.onDeleteNode(data.id); }}
+              title="Delete task"
+              style={{ width: 18, height: 18, borderRadius: 4, background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.3)', color: '#EF4444', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}
+            >
+              <Trash2 size={9} />
+            </button>
           )}
           <div style={{ width: 7, height: 7, borderRadius: '50%', background: dotColor, boxShadow: `0 0 0 2px ${dotColor}30` }} />
           {data.hasChildren && (
@@ -442,7 +458,8 @@ function computeDAGLayout(
   skipRootEdgeIds = [],
   collapseMeta = {},
   readOnly = false,
-  canMoveNodeFn = null
+  canMoveNodeFn = null,
+  projectId = null
 ) {
   if (!rawNodes.length) return { nodes: [], edges: [] };
 
@@ -533,7 +550,7 @@ function computeDAGLayout(
     position: { x: ROOT_X, y: rootY },
     draggable: false,
     style: { zIndex: 2 },
-    data: { id: ROOT_ID, label: projectName, nodeType: 'root', onOpen },
+    data: { id: ROOT_ID, label: projectName, nodeType: 'root', onOpen, projectId },
   });
 
   // Real dependency edges
@@ -1211,8 +1228,12 @@ function ExecutionMapInner() {
   const mapReadOnly = isCEO || ((isTeamLead || isPM || isProjectOwner) && mapMode === 'team');
   const canMoveNode = useCallback((n) => {
     if (!n) return false;
-    return isWorkspaceOwner || n.owner_id === currentUserId;
-  }, [isWorkspaceOwner, currentUserId]);
+    if (isWorkspaceOwner || n.owner_id === currentUserId) return true;
+    // Contributors can freely rearrange nodes in their personal view only.
+    // Personal layout is stored per-user, so this never affects the shared/team DAG.
+    if (mapMode === 'personal') return true;
+    return false;
+  }, [isWorkspaceOwner, currentUserId, mapMode]);
 
   // Reports: who this user can drill into in team mode
   // team_lead → direct reports; pm/project_owner → all members except self; ceo → nobody (dept-level only)
@@ -1502,6 +1523,88 @@ function ExecutionMapInner() {
     }
   }, [mapReadOnly, allNodes, queryClient]);
 
+  // ── Node deletion (Delete key or node menu) ──────────────────────────────────
+  // React Flow's `deleteKeyCode` removes nodes from the client view but does
+  // nothing server-side. We intercept `onNodesDelete` to confirm + persist.
+  const nodesRef = useRef([]);
+  const [pendingDelete, setPendingDelete] = useState(null); // { nodes: [], titles: string }
+  const [deleteLoading, setDeleteLoading] = useState(false);
+
+  const handleNodesDelete = useCallback((toDelete) => {
+    if (mapReadOnly) return;
+    // Never delete the virtual project root.
+    const real = (toDelete || []).filter((n) => n?.data?.nodeType !== 'root');
+    if (!real.length) return;
+    const titles = real.map((n) => n.data?.label || n.id).join(', ');
+    setPendingDelete({ nodes: real, titles });
+  }, [mapReadOnly]);
+
+  const cancelDelete = useCallback(() => {
+    if (!pendingDelete) return;
+    // Restore the nodes React Flow optimistically removed from its local state.
+    setNodesRef.current?.((curr) => {
+      const existing = new Set(curr.map((n) => n.id));
+      const restored = pendingDelete.nodes.filter((n) => !existing.has(n.id));
+      return restored.length ? [...curr, ...restored] : curr;
+    });
+    setPendingDelete(null);
+  }, [pendingDelete]);
+
+  const confirmDelete = useCallback(async () => {
+    if (!pendingDelete || !currentUserId) return;
+    setDeleteLoading(true);
+    const tempPrefix = 'tmp_';
+    const failures = [];
+    try {
+      for (const n of pendingDelete.nodes) {
+        // Locally-added (unsaved) nodes: drop from local state, no backend call.
+        if (n.id.startsWith(tempPrefix)) {
+          setLocalNodes((prev) => prev.filter((ln) => ln.id !== n.id));
+          continue;
+        }
+        try {
+          await fetchAuthJSON(`${API}/tasks/${n.id}`, {
+            method: 'DELETE',
+            body: JSON.stringify({ user_id: currentUserId }),
+          });
+        } catch (err) {
+          failures.push({ node: n, error: err });
+        }
+      }
+      if (failures.length) {
+        // Restore failed nodes so the map doesn't silently lie.
+        setNodesRef.current?.((curr) => {
+          const existing = new Set(curr.map((x) => x.id));
+          const restored = failures
+            .map((f) => f.node)
+            .filter((n) => !existing.has(n.id));
+          return restored.length ? [...curr, ...restored] : curr;
+        });
+        const firstMsg = failures[0].error?.message || 'Delete failed';
+        console.error('[execution-map] delete failures:', failures);
+        alert(
+          failures.length === pendingDelete.nodes.length
+            ? `Could not delete: ${firstMsg}`
+            : `Deleted ${pendingDelete.nodes.length - failures.length}, but ${failures.length} failed: ${firstMsg}`,
+        );
+      }
+      // Refresh source of truth so Kanban/My Tasks/etc. stay in sync.
+      void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+    } finally {
+      setDeleteLoading(false);
+      setPendingDelete(null);
+    }
+  }, [pendingDelete, currentUserId, queryClient]);
+
+  // Triggered from a node's in-card delete button; routes through the same
+  // confirmation dialog as the keyboard Delete key path.
+  const handleDeleteNodeById = useCallback((nodeId) => {
+    if (mapReadOnly) return;
+    const node = nodesRef.current.find((n) => n.id === nodeId);
+    if (!node || node.data?.nodeType === 'root') return;
+    handleNodesDelete([node]);
+  }, [mapReadOnly, handleNodesDelete]);
+
   // ── Compute layout — only recomputes when inputs meaningfully change ───────
   const { nodes: layoutNodes, edges: layoutEdges } = useMemo(() => {
     const combined = [
@@ -1519,8 +1622,16 @@ function ExecutionMapInner() {
       skipRootIds,
       collapseMeta,
       mapReadOnly,
-      canMoveNode
+      canMoveNode,
+      selectedProjectId
     );
+    if (!mapReadOnly) {
+      result.nodes = result.nodes.map((n) =>
+        n.data?.nodeType === 'root'
+          ? n
+          : { ...n, data: { ...n.data, onDeleteNode: handleDeleteNodeById } }
+      );
+    }
     result.edges = result.edges.map((e) =>
       e.type === 'insert'
         ? { ...e, data: { ...e.data, readOnly: mapReadOnly, onInsert: mapReadOnly ? undefined : handleInsertBetween, onDelete: mapReadOnly ? undefined : handleDeleteEdge } }
@@ -1535,7 +1646,7 @@ function ExecutionMapInner() {
     result.edges = normalizeEdges(result.nodes, [...result.edges, ...extra]);
     return result;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filteredRaw, localNodes, localEdges, resolveOwner, members, openDrawer, handleToggleCollapse, handleInsertBetween, handleDeleteEdge, currentPositions, projectName, skipRootIds, collapseMeta, mapReadOnly, canMoveNode]);
+  }, [filteredRaw, localNodes, localEdges, resolveOwner, members, openDrawer, handleToggleCollapse, handleInsertBetween, handleDeleteEdge, handleDeleteNodeById, currentPositions, projectName, skipRootIds, collapseMeta, mapReadOnly, canMoveNode]);
 
   // ── Initialize ReactFlow state from computed layout ───────────────────────
   // Component is key-mounted per project, so these initialize ONCE correctly.
@@ -1543,12 +1654,17 @@ function ExecutionMapInner() {
   const [edges, setEdges, onEdgesChange] = useEdgesState(layoutEdges);
   const canDragAnyNode = useMemo(() => nodes.some((n) => !!n?.data?.canMove), [nodes]);
 
+  // Keep nodesRef current so handleDeleteNodeById can look up the full node by ID.
+  useEffect(() => { nodesRef.current = nodes; }, [nodes]);
+
   // ── Sync when layout output changes: IDs, node data (status/title/owner), or edges ─
   // IDs-only was insufficient: edits from NodeDrawer (status, etc.) didn't update cards.
   // We still skip fitView unless the node set or resetKey changes so status edits don't re-zoom.
   const prevSyncRef = useRef({ fullSig: '', ids: '', resetKey: -1 });
   const setEdgesRef = useRef(null);
   setEdgesRef.current = setEdges;
+  const setNodesRef = useRef(null);
+  setNodesRef.current = setNodes;
   useEffect(() => {
     const ids = layoutNodes.map((n) => n.id).sort().join(',');
     const dataSig = layoutNodes
@@ -2069,7 +2185,10 @@ function ExecutionMapInner() {
         )}
         {!mapReadOnly && <WhiteboardWidget />}
         {mapMode === 'personal' && filteredRaw.length === 0 && (
-          <div className="flex flex-col items-center justify-center h-full gap-3 text-center">
+          <div
+            className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-center z-10"
+            style={{ background: canvasBg }}
+          >
             <div className="w-16 h-16 rounded-2xl bg-dos-surface2 border border-dos-border flex items-center justify-center">
               <MapPin size={24} className="text-dos-muted" />
             </div>
@@ -2084,6 +2203,7 @@ function ExecutionMapInner() {
           edges={edges}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
+          onNodesDelete={mapReadOnly ? undefined : handleNodesDelete}
           onConnect={mapReadOnly ? undefined : onConnect}
           onConnectEnd={mapReadOnly ? undefined : onConnectEnd}
           onNodeDragStop={(_, node) => {
@@ -2134,6 +2254,21 @@ function ExecutionMapInner() {
       {addModal && !mapReadOnly && (
         <AddNodeModal context={addModal} members={members} existingNodes={projectNodes} onAdd={handleAddNode} onClose={() => setAddModal(null)} />
       )}
+
+      <DestructiveConfirmDialog
+        open={!!pendingDelete}
+        title={
+          pendingDelete && pendingDelete.nodes.length > 1
+            ? `Delete ${pendingDelete.nodes.length} tasks?`
+            : 'Delete this task?'
+        }
+        description="This removes the task from the workspace, the Kanban board, and any dependency lists. This can't be undone."
+        highlight={pendingDelete?.titles}
+        confirmLabel={deleteLoading ? 'Deleting…' : 'Delete'}
+        loading={deleteLoading}
+        onConfirm={confirmDelete}
+        onCancel={cancelDelete}
+      />
     </div>
   );
 }
@@ -2198,7 +2333,7 @@ export default function ExecutionMap() {
       {fromWorkspace && (
         <div className="shrink-0 px-4 py-2 border-b border-dos-border bg-dos-surface flex items-center">
           <Link
-            to="/execution/kanban"
+            to={selectedProjectId ? `/execution/kanban?project_id=${selectedProjectId}` : '/execution/kanban'}
             className="flex items-center gap-1.5 text-xs text-dos-muted hover:text-dos-text transition-colors"
           >
             <ArrowLeft size={12} /> Back to Workspace

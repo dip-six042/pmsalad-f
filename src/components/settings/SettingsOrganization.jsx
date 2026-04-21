@@ -90,8 +90,12 @@ function parseFamilyCsv(text) {
     department: headers.indexOf('department'),
     role: headers.indexOf('role'),
   };
+  // Optional hierarchy column — accept manager_email, manager, supervisor, or reports_to.
+  const managerIdx = ['manager_email', 'manager', 'supervisor', 'reports_to']
+    .map((h) => headers.indexOf(h))
+    .find((i) => i >= 0);
   if (Object.values(idx).some((v) => v < 0)) {
-    throw new Error('CSV must include headers: email,name,department,role');
+    throw new Error('CSV must include headers: email,name,department,role (optional: manager_email)');
   }
   return rows
     .map((line) => parseCsvLine(line))
@@ -100,6 +104,9 @@ function parseFamilyCsv(text) {
       fullName: cols[idx.name] || '',
       department: cols[idx.department] || '',
       rbac_tier: normalizeRbacTierFromCsv(cols[idx.role]),
+      manager_email: managerIdx != null && managerIdx >= 0
+        ? String(cols[managerIdx] || '').trim().toLowerCase()
+        : '',
     }))
     .filter((r) => r.email);
 }
@@ -554,6 +561,7 @@ export default function SettingsOrganization() {
         </div>
         <p className="text-xs text-dos-muted mb-3">
           CSV headers: <span className="font-mono">email,name,department,role</span>.
+          Optional hierarchy column: <span className="font-mono">manager_email</span> (the email of this person&apos;s supervisor — used to build the Org Chart tree).
           Roles: <span className="font-mono">owner, admin, manager, lead, contributor, viewer</span> (aliases like employee → contributor).
         </p>
         <input
@@ -582,6 +590,7 @@ export default function SettingsOrganization() {
                 <span>{r.fullName || '—'}</span>
                 <span>{r.department || '—'}</span>
                 <span>{tierLabel(r.rbac_tier)}</span>
+                <span className="font-mono text-dos-muted">↗ {r.manager_email || '—'}</span>
               </div>
             ))}
             {bulkRows.length > 8 && (
@@ -954,11 +963,20 @@ function MemberRow({
         </>
       )}
       {!expanded && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-2 text-xs text-dos-muted">
+        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2 text-xs text-dos-muted">
           <div>{member.name || '—'}</div>
           <div>{member.department || '—'}</div>
           <div>{tierLabel(member.rbac_tier) || '—'}</div>
           <div>{member.job_title || '—'}</div>
+          <div className="truncate" title="Reports to (org chart)">
+            <span className="text-[9px] uppercase tracking-wider text-dos-muted/80 mr-1">Reports to</span>
+            {(() => {
+              const mgrId = member.manager_id ? String(member.manager_id) : '';
+              if (!mgrId) return '—';
+              const mgr = (allMembers || []).find((x) => String(x.id) === mgrId);
+              return mgr?.name || mgr?.email || '—';
+            })()}
+          </div>
         </div>
       )}
     </div>

@@ -1,141 +1,37 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ArrowRight, CheckCircle, Layers } from 'lucide-react';
+import React, { useMemo, useState, useCallback } from 'react';
+import { ArrowRight, CheckCircle, Layers, Users } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useWorkspaceData, useMeetingTranscript, apiPost, API } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
 import { usePageState } from '../data/usePageState';
 import { useApp } from '../context/AppContext';
-import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
-import { MEETINGS_AI_MANAGERS_ROLES, readStoredAuthUser } from '../lib/workspaceRole';
-import { useTerminology } from '../hooks/useTerminology';
+import { readStoredAuthUser, isPerWorkspaceOwner } from '../lib/workspaceRole';
 import LoadingPhases from '../components/LoadingPhases';
 import LogoActionOverlay from '../components/LogoActionOverlay';
-import SmartCommitModal from '../components/SmartCommitModal';
 import { ConfidenceBadge, AILabel, TypeBadge, PageHeader } from '../components/SharedComponents';
 import AssistantFab from '../components/AssistantFab';
 
-// ── Post-commit ownership confirmation ───────────────────────────────────────
-function OwnershipConfirmation({ ownership, onDone }) {
-  const { Ts } = useTerminology();
-  const [accepted, setAccepted] = useState(new Set());
+const DUPLICATE_THRESHOLD = 60;
+const CONFIDENCE_THRESHOLD = 0.6;
 
-  const toggle = (id) => {
-    setAccepted((prev) => {
-      const next = new Set(prev);
-      next.has(id) ? next.delete(id) : next.add(id);
-      return next;
-    });
-  };
-
-  const NodeRow = ({ node, yours }) => {
-    const isAccepted = accepted.has(node.id);
-    const typeColors = {
-      internal:      'bg-blue-500/15 text-blue-400 border-blue-500/25',
-      external:      'bg-teal-500/15 text-teal-400 border-teal-500/25',
-      approval_gate: 'bg-amber-500/15 text-amber-400 border-amber-500/25',
-    };
-    const typeLabel = { internal: 'Task', external: 'Dependency', approval_gate: 'Approval Gate' };
-
-    return (
-      <div className={`flex items-center gap-3 px-4 py-3 rounded-xl border transition-all ${
-        yours && isAccepted
-          ? 'border-dos-success/40 bg-dos-success/5'
-          : 'border-dos-border bg-dos-surface2'
-      }`}>
-        <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${typeColors[node.type] || typeColors.internal}`}>
-          {typeLabel[node.type] || 'Task'}
-        </span>
-        <span className="text-sm font-medium text-dos-text flex-1 min-w-0 truncate">{node.title}</span>
-        {yours ? (
-          <button
-            onClick={() => toggle(node.id)}
-            className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-all shrink-0 ${
-              isAccepted
-                ? 'bg-dos-success text-white'
-                : 'bg-dos-success/10 text-dos-success border border-dos-success/30 hover:bg-dos-success/20'
-            }`}
-          >
-            {isAccepted ? '✓ Accepted' : 'Accept Ownership'}
-          </button>
-        ) : (
-          <span className="text-xs text-dos-muted shrink-0">{node.owner_name || 'Unassigned'}</span>
-        )}
-      </div>
-    );
-  };
-
-  return (
-    <div className="card border-dos-success/30 space-y-5">
-      {/* Header */}
-      <div className="flex items-start gap-3">
-        <div className="w-9 h-9 rounded-full bg-dos-success/15 flex items-center justify-center text-dos-success shrink-0">
-          <CheckCircle size={18} />
-        </div>
-        <div>
-          <h3 className="text-sm font-bold text-dos-success">
-            {(ownership.assigned_to_you?.length || 0) + (ownership.others?.length || 0)} {Ts} committed to project
-          </h3>
-          <p className="text-xs text-dos-muted mt-0.5">
-            Review ownership and confirm {Ts} assigned to you.
-          </p>
-        </div>
-      </div>
-
-      {/* Assigned to you */}
-      {ownership.assigned_to_you?.length > 0 && (
-        <div>
-          <div className="text-[10px] font-bold text-dos-muted uppercase tracking-widest mb-2">
-            Assigned to You ({ownership.assigned_to_you.length})
-          </div>
-          <div className="space-y-2">
-            {ownership.assigned_to_you.map((n) => (
-              <NodeRow key={n.id} node={n} yours />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Others */}
-      {ownership.others?.length > 0 && (
-        <div>
-          <div className="text-[10px] font-bold text-dos-muted uppercase tracking-widest mb-2">
-            Others ({ownership.others.length})
-          </div>
-          <div className="space-y-2">
-            {ownership.others.map((n) => (
-              <NodeRow key={n.id} node={n} yours={false} />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Actions */}
-      <div className="flex items-center gap-3 pt-2 border-t border-dos-border">
-        <Link
-          to="/execution/map"
-          className="flex items-center gap-1.5 text-xs text-dos-accent hover:text-dos-accent/80 font-medium transition-colors"
-        >
-          View in Execution Map
-          <ArrowRight size={12} />
-        </Link>
-        <button onClick={onDone} className="btn-secondary text-xs px-4 py-2 ml-auto">
-          Done
-        </button>
-      </div>
-    </div>
-  );
+function classifyItem(item) {
+  const dup = (item.potential_duplicates || [])[0];
+  if (dup && dup.similarity >= DUPLICATE_THRESHOLD && dup.existing_id) {
+    return 'possible_duplicate';
+  }
+  const hasOwner = !!(item.suggested_owner_id || item.suggested_owner_name);
+  const hasProject = !!item.attributed_project_id;
+  const lowConf = (item.confidence_score ?? 1) < CONFIDENCE_THRESHOLD;
+  if (!hasOwner || !hasProject || lowConf) return 'unidentified';
+  return 'new';
 }
 
-// ── Main page ─────────────────────────────────────────────────────────────────
-// ── Project selector ──────────────────────────────────────────────────────────
 function ProjectSelector({ value, onChange }) {
   const { data: projectsData } = useQuery({
     queryKey: ['projects'],
     queryFn: () => fetchAuthJSON(`${API}/projects`),
   });
   const projects = projectsData?.projects || [];
-
   return (
     <div className="flex items-center gap-2">
       <Layers size={13} className="text-dos-accent shrink-0" />
@@ -155,29 +51,386 @@ function ProjectSelector({ value, onChange }) {
   );
 }
 
+function OwnerPicker({ value, members, onChange }) {
+  const [editing, setEditing] = useState(false);
+  const resolved = value ? members.find((m) => m.id === value) : null;
+
+  if (resolved && !editing) {
+    return (
+      <div className="flex items-center gap-2 min-w-0 py-1">
+        <span className="text-xs font-medium text-dos-text truncate">{resolved.name}</span>
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          className="text-[10px] text-dos-muted hover:text-dos-accent transition-colors shrink-0"
+        >
+          Change
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex items-center gap-1.5">
+      <select
+        value={value || ''}
+        onChange={(e) => { onChange(e.target.value || null); if (e.target.value) setEditing(false); }}
+        className="input-field text-xs py-1 flex-1"
+        autoFocus={editing}
+      >
+        <option value="">— Select owner —</option>
+        {members.map((m) => (
+          <option key={m.id} value={m.id}>{m.name}</option>
+        ))}
+      </select>
+      {editing && resolved && (
+        <button
+          type="button"
+          onClick={() => setEditing(false)}
+          className="text-[10px] text-dos-muted hover:text-dos-text transition-colors shrink-0"
+        >
+          Cancel
+        </button>
+      )}
+    </div>
+  );
+}
+
+function InlineProjectPicker({ value, projects, onChange }) {
+  return (
+    <select
+      value={value || ''}
+      onChange={(e) => onChange(e.target.value || null)}
+      className="input-field text-xs py-1"
+    >
+      <option value="">— Select project —</option>
+      {projects.map((p) => (
+        <option key={p.id} value={p.id}>{p.name}</option>
+      ))}
+    </select>
+  );
+}
+
+function InlineOpportunityPicker({ value, opportunities, onChange }) {
+  return (
+    <select
+      value={value || ''}
+      onChange={(e) => onChange(e.target.value || null)}
+      className="input-field text-xs py-1"
+    >
+      <option value="">— Select opportunity —</option>
+      {opportunities.map((o) => (
+        <option key={o.id} value={o.id}>{o.title}</option>
+      ))}
+    </select>
+  );
+}
+
+const SUBTASK_TYPE_LABELS = { note: 'Note', follow_up: 'Follow-Up', checklist: 'Checklist' };
+
+function SubtaskTypePicker({ value, onChange }) {
+  return (
+    <select
+      value={value || ''}
+      onChange={(e) => onChange(e.target.value || null)}
+      className="input-field text-xs py-1"
+    >
+      <option value="">— Select type —</option>
+      {Object.entries(SUBTASK_TYPE_LABELS).map(([k, v]) => (
+        <option key={k} value={k}>{v}</option>
+      ))}
+    </select>
+  );
+}
+
+function BucketHeader({ title, count, tone = 'default', hint }) {
+  const toneClasses = {
+    default: 'text-dos-text',
+    warn:    'text-dos-warning',
+    info:    'text-dos-accent',
+  };
+  return (
+    <div className="flex items-baseline gap-2 mb-2">
+      <span className={`text-[11px] font-bold uppercase tracking-wider ${toneClasses[tone]}`}>{title}</span>
+      <span className="text-[10px] text-dos-muted">
+        {count} {count === 1 ? 'item' : 'items'}
+      </span>
+      {hint && <span className="text-[10px] text-dos-muted/70">{hint}</span>}
+    </div>
+  );
+}
+
+function ItemCard({
+  item,
+  index,
+  bucket,
+  approved,
+  edits,
+  onToggleApprove,
+  onEditOwner,
+  onEditProject,
+  onEditOpportunity,
+  onEditSubtaskType,
+  members,
+  projects,
+  opportunities,
+  tasksById,
+  resolvedOwnerId,
+  resolvedOpportunityId,
+  isSalesMode,
+}) {
+  const ownerEdited = Object.prototype.hasOwnProperty.call(edits, 'owner_id');
+  const effectiveOwnerId = ownerEdited
+    ? edits.owner_id
+    : (resolvedOwnerId ?? item.suggested_owner_id ?? null);
+  const effectiveProjectId = edits.project_id ?? item.attributed_project_id ?? null;
+  const effectiveOpportunityId = edits.opportunity_node_id ?? resolvedOpportunityId ?? null;
+  const effectiveSubtaskType = edits.subtask_type ?? item.subtask_type ?? null;
+  const dup = (item.potential_duplicates || [])[0];
+  const existing = dup?.existing_id ? tasksById.get(dup.existing_id) : null;
+
+  const borderTone = approved
+    ? 'border-dos-success/40 bg-dos-success/5'
+    : bucket === 'possible_duplicate'
+      ? 'border-dos-warning/40 bg-dos-warning/5'
+      : bucket === 'unidentified'
+        ? 'border-dos-muted/30 bg-dos-surface2'
+        : 'border-dos-border bg-dos-surface2';
+
+  const subtaskTypeLabel = effectiveSubtaskType ? SUBTASK_TYPE_LABELS[effectiveSubtaskType] : null;
+
+  return (
+    <div className={`rounded-xl p-4 border transition-all ${borderTone}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap mb-1.5">
+            {isSalesMode && subtaskTypeLabel ? (
+              <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-dos-accent/15 text-dos-accent">
+                {subtaskTypeLabel}
+              </span>
+            ) : (
+              <TypeBadge type={item.item_type || item.type} />
+            )}
+            <ConfidenceBadge score={item.confidence_score} />
+            {!isSalesMode && item.scope_hint && (
+              <span className="text-[9px] text-dos-muted uppercase tracking-wider">{item.scope_hint}</span>
+            )}
+          </div>
+          <h4 className="text-sm font-semibold">{item.title}</h4>
+
+          {bucket === 'possible_duplicate' && existing && (
+            <div className="mt-2 px-2.5 py-1.5 bg-dos-warning/10 border border-dos-warning/25 rounded-lg">
+              <div className="text-[11px] text-dos-warning font-medium">
+                Will attach an "i" suggestion to "{existing.title}" ({dup.similarity}% match)
+              </div>
+              <div className="text-[10px] text-dos-muted mt-0.5">
+                No new task will be created. The owner reviews and Accepts or Ignores.
+              </div>
+            </div>
+          )}
+
+          {bucket !== 'possible_duplicate' && isSalesMode && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
+              <div>
+                <div className="text-[10px] text-dos-muted uppercase tracking-wider mb-1">Opportunity</div>
+                <InlineOpportunityPicker
+                  value={effectiveOpportunityId}
+                  opportunities={opportunities}
+                  onChange={(v) => onEditOpportunity(index, v)}
+                />
+              </div>
+              <div>
+                <div className="text-[10px] text-dos-muted uppercase tracking-wider mb-1">Subtask Type</div>
+                <SubtaskTypePicker
+                  value={effectiveSubtaskType}
+                  onChange={(v) => onEditSubtaskType(index, v)}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <div className="text-[10px] text-dos-muted uppercase tracking-wider mb-1">Owner</div>
+                <OwnerPicker
+                  value={effectiveOwnerId}
+                  members={members}
+                  onChange={(v) => onEditOwner(index, v)}
+                />
+              </div>
+            </div>
+          )}
+
+          {bucket !== 'possible_duplicate' && !isSalesMode && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
+              <div>
+                <div className="text-[10px] text-dos-muted uppercase tracking-wider mb-1">Owner</div>
+                <OwnerPicker
+                  value={effectiveOwnerId}
+                  members={members}
+                  onChange={(v) => onEditOwner(index, v)}
+                />
+              </div>
+              <div>
+                <div className="text-[10px] text-dos-muted uppercase tracking-wider mb-1">Project</div>
+                <InlineProjectPicker
+                  value={effectiveProjectId}
+                  projects={projects}
+                  onChange={(v) => onEditProject(index, v)}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        <button
+          onClick={() => onToggleApprove(index)}
+          className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all shrink-0 text-lg ${
+            approved
+              ? 'bg-dos-success text-white scale-110'
+              : 'bg-dos-surface hover:bg-dos-success/15 text-dos-muted hover:text-dos-success'
+          }`}
+          title={approved ? 'Approved' : 'Approve for push'}
+        >
+          👍
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PushSummary({ result, onDone }) {
+  const count = Object.values(result.drafts_by_reviewer || {}).reduce((a, b) => a + b, 0);
+  const entries = Object.entries(result.drafts_by_reviewer || {});
+  return (
+    <div className="card border-dos-success/30 space-y-4">
+      <div className="flex items-start gap-3">
+        <div className="w-9 h-9 rounded-full bg-dos-success/15 flex items-center justify-center text-dos-success shrink-0">
+          <CheckCircle size={18} />
+        </div>
+        <div>
+          <h3 className="text-sm font-bold text-dos-success">
+            {count} item{count === 1 ? '' : 's'} sent to {entries.length} {entries.length === 1 ? 'person' : 'people'}
+          </h3>
+          <p className="text-xs text-dos-muted mt-0.5">
+            Each reviewer will see a Home popup to confirm and push to their project. Nothing is in the graph yet.
+          </p>
+        </div>
+      </div>
+      {result.duplicate_suggestions > 0 && (
+        <div className="text-xs text-dos-muted">
+          {result.duplicate_suggestions} item{result.duplicate_suggestions === 1 ? '' : 's'} attached as AI suggestions on existing tasks.
+        </div>
+      )}
+      {result.unidentified > 0 && (
+        <div className="text-xs text-dos-warning">
+          {result.unidentified} item{result.unidentified === 1 ? '' : 's'} returned to your inbox for attribution.
+        </div>
+      )}
+      <div className="flex items-center gap-3 pt-2 border-t border-dos-border">
+        <Users size={13} className="text-dos-muted" />
+        <span className="text-[11px] text-dos-muted">Mapping AI will run after each push to keep dependencies fresh.</span>
+        <button onClick={onDone} className="btn-secondary text-xs px-4 py-2 ml-auto">Done</button>
+      </div>
+    </div>
+  );
+}
+
 export default function MeetingExtract() {
-  const { workspaceRole } = useWorkspacePersona();
-  const canAccessMeetingsAI = MEETINGS_AI_MANAGERS_ROLES.includes(workspaceRole);
   const { data } = useWorkspaceData();
   const { currentUserId, selectedProjectId, setSelectedProjectId } = useApp();
   const authUser = readStoredAuthUser();
   const actorUserId = currentUserId || authUser?.teamMemberId || authUser?.id || null;
+  const isWorkspaceOwner = isPerWorkspaceOwner(actorUserId, data?.projects || []);
+
   const [selectedMeeting, setSelectedMeeting] = usePageState('extract_meeting', '');
   const [customTranscript, setCustomTranscript] = usePageState('extract_transcript', '');
   const [useCustom, setUseCustom] = usePageState('extract_use_custom', false);
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState(null);
-  const [approvedItems, setApprovedItems] = useState(new Set());
-  const [showCommitModal, setShowCommitModal] = useState(false);
-  const [commitResult, setCommitResult] = useState(null);
-  const [commitLoading, setCommitLoading] = useState(false);
+
+  // Persist extraction result + review state across navigation so the user can
+  // switch tabs and return without losing their work. Cleared on push or re-extract.
+  const [result, setResult] = usePageState('extract_result', null);
+  const [_approvedArr, _setApprovedArr] = usePageState('extract_approved', []);
+  const [itemEdits, setItemEdits] = usePageState('extract_edits', {});
+
+  // approvedItems is a Set at runtime; persisted as an array in localStorage.
+  const approvedItems = useMemo(() => new Set(_approvedArr), [_approvedArr]);
+  const setApprovedItems = useCallback((valOrFn) => {
+    if (typeof valOrFn === 'function') {
+      _setApprovedArr((prev) => [...valOrFn(new Set(prev))]);
+    } else {
+      _setApprovedArr([...valOrFn]);
+    }
+  }, [_setApprovedArr]);
+
+  const [pushResult, setPushResult] = useState(null);
+  const [pushLoading, setPushLoading] = useState(false);
   const [error, setError] = useState(null);
 
   const { data: meetingData } = useMeetingTranscript(selectedMeeting);
-
-  // selectedProjectId from AppContext — shared with ExecutionMap so they stay in sync
-  // Falls back to first available project if none explicitly selected
   const projectId = selectedProjectId || (data?.projects?.[0]?.id) || null;
+  const members = data?.team_members || [];
+  const projects = data?.projects || [];
+  const tasksById = useMemo(
+    () => new Map((data?.tasks || []).map((t) => [t.id, t])),
+    [data?.tasks],
+  );
+
+  // extractor returns owner names on each item plus a people_matches array with
+  // resolved team-member ids; stitch the two so each item has a default owner.
+  // people_matches lives at the top level of the extract response (not inside extraction).
+  const ownerIdByItemIdx = useMemo(() => {
+    const out = new Map();
+    const items = result?.extraction?.items || [];
+    const matches = result?.people_matches || result?.extraction?.people_matches || [];
+    const nameToId = new Map();
+    const idxToId = new Map();
+    matches.forEach((pm) => {
+      if (!pm?.matched_to_id) return;
+      const roles = Array.isArray(pm.roles) ? pm.roles : [];
+      const isOwnerRole = roles.length === 0 || roles.includes('owner');
+      if (!isOwnerRole) return;
+      if (pm.name) nameToId.set(String(pm.name).toLowerCase(), pm.matched_to_id);
+      (pm.item_indices || []).forEach((idx) => {
+        if (!idxToId.has(idx)) idxToId.set(idx, pm.matched_to_id);
+      });
+    });
+    items.forEach((it, idx) => {
+      if (it.suggested_owner_id) {
+        out.set(idx, it.suggested_owner_id);
+        return;
+      }
+      const byName = it.suggested_owner_name
+        ? nameToId.get(String(it.suggested_owner_name).toLowerCase())
+        : null;
+      const id = byName || idxToId.get(idx);
+      if (id) out.set(idx, id);
+    });
+    return out;
+  }, [result]);
+
+  const isSalesMode = !!result?.is_sales_mode;
+
+  // Opportunity nodes available in the current project (for sales mode pickers)
+  const opportunityNodes = useMemo(() => {
+    if (!isSalesMode) return [];
+    const project = (data?.projects || []).find((p) => p.id === projectId);
+    const nodeIds = new Set(project?.node_ids || []);
+    return (data?.tasks || []).filter(
+      (t) => nodeIds.has(t.id) && (t.ticket_type === 'opportunity' || ['prospecting', 'qualified', 'proposal', 'negotiating', 'closed_won'].includes(t.workflow_status)),
+    );
+  }, [isSalesMode, data, projectId]);
+
+  // Resolve opportunity ids from opportunity_matches (mirrors ownerIdByItemIdx)
+  const opportunityIdByItemIdx = useMemo(() => {
+    if (!isSalesMode) return new Map();
+    const out = new Map();
+    const matches = result?.opportunity_matches || [];
+    matches.forEach((om) => {
+      if (!om?.matched_to_id) return;
+      (om.item_indices || []).forEach((idx) => {
+        if (!out.has(idx)) out.set(idx, om.matched_to_id);
+      });
+    });
+    return out;
+  }, [isSalesMode, result]);
 
   const handleExtract = async () => {
     const transcript = useCustom ? customTranscript : meetingData?.raw_transcript_text;
@@ -186,24 +439,20 @@ export default function MeetingExtract() {
       setError('Sign in to run meeting extraction.');
       return;
     }
-
     setLoading(true);
     setResult(null);
     setError(null);
     setApprovedItems(new Set());
-    setCommitResult(null);
-
+    setItemEdits({});
+    setPushResult(null);
     try {
       const res = await apiPost('/meeting/extract', {
         transcript,
         project_id: projectId,
         user_id: actorUserId,
       });
-
       if (res.duplicate && res.processing) {
         setError(res.message);
-      } else if (res.duplicate && res.existing_result) {
-        setResult({ extraction: res.existing_result, sensitivity: { sensitive: false }, fingerprint: 'cached' });
       } else {
         setResult(res);
       }
@@ -222,138 +471,153 @@ export default function MeetingExtract() {
     });
   };
 
-  // Re-index intelligence arrays to match approved-only items
-  const getApprovedData = () => {
-    const items = result?.extraction?.items || [];
-    const approvedIndices = [...approvedItems].sort((a, b) => a - b);
-    const approvedItemsList = approvedIndices.map((i) => items[i]);
-
-    const reindex = (origIdx) => approvedIndices.indexOf(origIdx);
-
-    const workflowOrder = (result?.workflow_order || [])
-      .filter((i) => approvedItems.has(i))
-      .map(reindex);
-
-    const connections = (result?.connections || [])
-      .filter((c) => approvedItems.has(c.from_idx) && approvedItems.has(c.to_idx))
-      .map((c) => ({ ...c, from_idx: reindex(c.from_idx), to_idx: reindex(c.to_idx) }));
-
-    const attachSuggestions = (result?.attach_suggestions || [])
-      .filter((a) => approvedItems.has(a.item_idx))
-      .map((a) => ({ ...a, item_idx: reindex(a.item_idx) }));
-
-    const peopleMatches = (result?.people_matches || [])
-      .map((p) => ({
-        ...p,
-        item_indices: (p.item_indices || []).filter((i) => approvedItems.has(i)).map(reindex),
-      }))
-      .filter((p) => p.item_indices.length > 0);
-
-    return { approvedItemsList, workflowOrder, connections, attachSuggestions, peopleMatches };
+  const editOwner = (idx, ownerId) => {
+    setItemEdits((prev) => ({ ...prev, [idx]: { ...(prev[idx] || {}), owner_id: ownerId } }));
+  };
+  const editProject = (idx, projectId) => {
+    setItemEdits((prev) => ({ ...prev, [idx]: { ...(prev[idx] || {}), project_id: projectId } }));
+  };
+  const editOpportunity = (idx, opportunityId) => {
+    setItemEdits((prev) => ({ ...prev, [idx]: { ...(prev[idx] || {}), opportunity_node_id: opportunityId } }));
+  };
+  const editSubtaskType = (idx, type) => {
+    setItemEdits((prev) => ({ ...prev, [idx]: { ...(prev[idx] || {}), subtask_type: type } }));
   };
 
-  const handleCommit = async (payload) => {
+  const buckets = useMemo(() => {
+    const items = result?.extraction?.items || [];
+    const b = { new: [], possible_duplicate: [], unidentified: [] };
+    items.forEach((item, idx) => {
+      const ownerEdited = Object.prototype.hasOwnProperty.call(itemEdits[idx] || {}, 'owner_id');
+      const effectiveOwner = ownerEdited
+        ? itemEdits[idx].owner_id
+        : (ownerIdByItemIdx.get(idx) ?? item.suggested_owner_id);
+      const effectiveProject = itemEdits[idx]?.project_id ?? item.attributed_project_id;
+      const effectiveOpportunity = itemEdits[idx]?.opportunity_node_id ?? opportunityIdByItemIdx.get(idx) ?? null;
+      const effectiveSubtaskType = itemEdits[idx]?.subtask_type ?? item.subtask_type ?? null;
+
+      const patched = {
+        ...item,
+        suggested_owner_id: effectiveOwner,
+        attributed_project_id: effectiveProject,
+        _resolved_opportunity_id: effectiveOpportunity,
+        subtask_type: effectiveSubtaskType,
+      };
+
+      let bucket;
+      if (isSalesMode) {
+        // In sales mode: new when opportunity + subtask_type resolved; unidentified otherwise
+        bucket = (effectiveOpportunity && effectiveSubtaskType) ? 'new' : 'unidentified';
+      } else {
+        bucket = classifyItem(patched);
+      }
+      b[bucket].push({ item: patched, idx });
+    });
+    return b;
+  }, [result, itemEdits, ownerIdByItemIdx, opportunityIdByItemIdx, isSalesMode]);
+
+  const pushToPeople = async () => {
     if (!actorUserId) {
-      setError('Sign in to commit meeting items.');
+      setError('Sign in to push items.');
       return;
     }
-    setCommitLoading(true);
-    try {
-      // Apply accepted existing-task updates first (PATCH each node individually)
-      for (const upd of (payload.accepted_task_updates || [])) {
-        const changes = upd.changes || {};
-        const patchBody = {};
-        if (changes.status) patchBody.status = changes.status === 'done' ? 'resolved' : changes.status;
-        if (changes.description) patchBody.description = changes.description;
-        if (changes.priority) patchBody.priority = changes.priority;
-        if (Object.keys(patchBody).length > 0) {
-          await fetchAuthJSON(`${API}/tasks/${upd.node_id}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ ...patchBody, user_id: actorUserId }),
-          }).catch(() => {});
-        }
-        // Add subtask as a new task linked to the parent
-        if (changes.new_subtask) {
-          const parent = (data?.tasks || []).find((n) => n.id === upd.node_id);
-          await fetchAuthJSON(`${API}/tasks`, {
-            method: 'POST',
-            body: JSON.stringify({
-              title: changes.new_subtask,
-              parent_node_id: upd.node_id,
-              project_id: parent?.project_id || null,
-              user_id: actorUserId,
-            }),
-          }).catch(() => {});
-        }
-      }
+    const items = result?.extraction?.items || [];
+    const approvedList = [...approvedItems].sort((a, b) => a - b);
+    if (!approvedList.length) return;
 
+    // Backend keys project_overrides / people_resolutions by the position of
+    // each item inside approved_items — not the original extraction index.
+    const project_overrides = {};
+    const people_resolutions = {};
+    const opportunity_resolutions = {};
+    const subtask_type_overrides = {};
+
+    const approvedPayload = approvedList.map((origIdx, newIdx) => {
+      const it = items[origIdx];
+      const e = itemEdits[origIdx] || {};
+      const ownerEdited = Object.prototype.hasOwnProperty.call(e, 'owner_id');
+      const resolvedOwner = ownerEdited
+        ? e.owner_id
+        : (ownerIdByItemIdx.get(origIdx) ?? it.suggested_owner_id ?? null);
+      const resolvedProject = e.project_id ?? it.attributed_project_id ?? null;
+      const resolvedOpportunity = e.opportunity_node_id ?? opportunityIdByItemIdx.get(origIdx) ?? null;
+      const resolvedSubtaskType = e.subtask_type ?? it.subtask_type ?? null;
+
+      if (resolvedOwner) people_resolutions[newIdx] = resolvedOwner;
+      if (e.project_id) project_overrides[newIdx] = e.project_id;
+      if (resolvedOpportunity) opportunity_resolutions[newIdx] = resolvedOpportunity;
+      if (resolvedSubtaskType) subtask_type_overrides[newIdx] = resolvedSubtaskType;
+
+      return {
+        ...it,
+        suggested_owner_id: resolvedOwner,
+        attributed_project_id: resolvedProject,
+        subtask_type: resolvedSubtaskType,
+        _resolved_opportunity_id: resolvedOpportunity,
+      };
+    });
+
+    setPushLoading(true);
+    try {
       const res = await apiPost('/meeting/commit', {
-        approved_items: payload.approved_items,
+        approved_items: approvedPayload,
         meeting_id: selectedMeeting || 'custom',
         committed_by: actorUserId,
-        people_resolutions: payload.people_resolutions,
-        new_people: payload.new_people || {},
-        connections: payload.connections,
-        attach_suggestions: payload.attach_suggestions,
-        fingerprint: payload.fingerprint,
-        project_overrides: payload.project_overrides || {},
+        fingerprint: result?.fingerprint,
+        project_overrides,
+        people_resolutions,
+        opportunity_resolutions,
+        subtask_type_overrides,
       });
-      setCommitResult(res);
-      setShowCommitModal(false);
+      setPushResult(res);
     } catch (err) {
       setError(err.message);
-      setShowCommitModal(false);
     } finally {
-      setCommitLoading(false);
+      setPushLoading(false);
     }
   };
 
-  const approvedData = showCommitModal ? getApprovedData() : null;
   const extraction = result?.extraction;
   const sensitivity = result?.sensitivity;
-  const selectedProject = (data?.projects || []).find((p) => p.id === projectId);
-  const projectName = selectedProject?.name || (data?.projects?.[0]?.name) || 'Selected Project';
-  const existingNodes = (data?.tasks || [])
-    .filter((n) => n.status !== 'resolved')
-    .map((n) => ({ id: n.id, title: n.title, phase: n.phase, status: n.status }));
-
-  const brandedMessage = commitLoading
-    ? 'Committing items to your project…'
+  const brandedMessage = pushLoading
+    ? 'Sending drafts to people…'
     : loading
       ? 'Analyzing transcript with AI…'
       : '';
 
-  if (!canAccessMeetingsAI) {
+  if (!isWorkspaceOwner) {
     return (
       <div className="flex flex-col min-h-full w-full min-w-0">
-        <PageHeader title="Meetings AI" subtitle="Transcript extraction" />
-        <div className="flex-1 p-8 text-center">
-          <p className="text-sm text-dos-muted max-w-md mx-auto">
-            You don&apos;t have access to Meetings AI. If you need it, ask your manager.
-          </p>
-          <Link to="/" className="inline-block mt-4 text-xs text-dos-accent hover:underline">
-            Back to Home
-          </Link>
+        <PageHeader
+          title="Meeting Transcript Extraction"
+          subtitle="Extract structured tasks, decisions, and risks from meeting transcripts"
+        />
+        <div className="flex-1 overflow-y-auto p-6 lg:p-8 w-full min-w-0">
+          <div className="card border-dos-warning/40 bg-dos-warning/5 max-w-2xl">
+            <div className="text-sm font-semibold text-dos-warning mb-1">
+              Meetings AI is for workspace owners
+            </div>
+            <div className="text-xs text-dos-muted">
+              Only members who own at least one project can run extraction or push items to people.
+            </div>
+          </div>
         </div>
-        <AssistantFab />
       </div>
     );
   }
 
   return (
     <div className="flex flex-col min-h-full w-full min-w-0">
-      <LogoActionOverlay open={loading || commitLoading} message={brandedMessage} />
+      <LogoActionOverlay open={loading || pushLoading} message={brandedMessage} />
       <PageHeader
         title="Meeting Transcript Extraction"
         subtitle="Extract structured tasks, decisions, and risks from meeting transcripts"
       />
 
       <div className="flex-1 overflow-y-auto p-6 lg:p-8 w-full min-w-0 space-y-4">
-
         {/* Input */}
-        {!commitResult && (
+        {!pushResult && (
           <div className="card">
-            {/* Project context selector — always visible */}
             <div className="mb-4 pb-4 border-b border-dos-border">
               <div className="text-[10px] text-dos-muted uppercase tracking-wider mb-2">Project Context</div>
               <ProjectSelector value={selectedProjectId || ''} onChange={setSelectedProjectId} />
@@ -421,7 +685,6 @@ export default function MeetingExtract() {
           </div>
         )}
 
-        {/* Loading */}
         <LoadingPhases
           active={loading}
           phases={[
@@ -429,31 +692,31 @@ export default function MeetingExtract() {
             'Scanning for sensitive content…',
             'Identifying tasks, decisions & risks…',
             'Matching owners against org roster…',
-            'Generating workflow order & connections…',
           ]}
         />
 
-        {/* Error */}
         {error && (
           <div className="card border-dos-danger/40">
             <div className="text-sm text-dos-danger">{error}</div>
           </div>
         )}
 
-        {/* Ownership confirmation (post-commit) */}
-        {commitResult?.success && commitResult?.ownership && (
-          <OwnershipConfirmation
-            ownership={commitResult.ownership}
-            onDone={() => { setCommitResult(null); setResult(null); setApprovedItems(new Set()); }}
+        {pushResult?.success && (
+          <PushSummary
+            result={pushResult}
+            onDone={() => {
+              setPushResult(null);
+              setResult(null);
+              setApprovedItems(new Set());
+              setItemEdits({});
+            }}
           />
         )}
 
-        {/* Extraction results */}
-        {extraction && !commitResult && (
+        {extraction && !pushResult && (
           <div className="space-y-4">
             <AILabel />
 
-            {/* Sensitivity */}
             {sensitivity?.sensitive && (
               <div className="card border-dos-warning/40 bg-dos-warning/5">
                 <div className="text-sm font-semibold text-dos-warning mb-1">⚠ Sensitive Content Detected</div>
@@ -463,7 +726,6 @@ export default function MeetingExtract() {
               </div>
             )}
 
-            {/* Decisions */}
             {extraction.decisions?.length > 0 && (
               <div className="card border-l-2 border-l-dos-blue">
                 <h3 className="text-sm font-semibold text-dos-blue mb-3">
@@ -482,7 +744,6 @@ export default function MeetingExtract() {
               </div>
             )}
 
-            {/* Risks */}
             {extraction.risks?.length > 0 && (
               <div className="card border-l-2 border-l-dos-danger">
                 <h3 className="text-sm font-semibold text-dos-danger mb-3">
@@ -503,120 +764,149 @@ export default function MeetingExtract() {
               </div>
             )}
 
-            {/* No items found */}
             {extraction.items?.length === 0 && (
               <div className="card border-dos-muted/30">
                 <div className="text-sm text-dos-muted text-center py-2">
-                  No actionable items found in this transcript. Try a transcript that contains clear task assignments, blockers, or approvals.
+                  No actionable items found in this transcript.
                 </div>
               </div>
             )}
 
-            {/* Items to approve */}
             {extraction.items?.length > 0 && (
               <div className="card">
                 <div className="mb-4 rounded-xl border border-dos-accent/25 bg-dos-accent/5 px-3.5 py-2.5">
                   <div className="text-[11px] text-dos-text leading-relaxed">
-                    Only actionable items are committed to the graph. Tasks go to assignees, dependencies go to dependency owners, and approvals are routed to approver/requester inboxes on Home for review.
+                    Review items in three buckets and push approved items to each person. Nothing is written to the graph until each assignee clicks "Push to Project."
                   </div>
                 </div>
+
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="text-sm font-semibold">
                     Extracted Items ({extraction.items.length})
                   </h3>
-                  <div className="flex items-center gap-3">
-                    <button
-                      onClick={() => {
-                        const all = new Set(extraction.items.map((_, i) => i));
-                        setApprovedItems(approvedItems.size === all.size ? new Set() : all);
-                      }}
-                      className="text-xs text-dos-muted hover:text-dos-accent transition-colors"
-                    >
-                      {approvedItems.size === extraction.items.length ? 'Deselect all' : 'Select all'}
-                    </button>
-                    <span className="text-xs text-dos-muted">👍 to approve</span>
-                  </div>
+                  <button
+                    onClick={() => {
+                      const all = new Set(extraction.items.map((_, i) => i));
+                      setApprovedItems(approvedItems.size === all.size ? new Set() : all);
+                    }}
+                    className="text-xs text-dos-muted hover:text-dos-accent transition-colors"
+                  >
+                    {approvedItems.size === extraction.items.length ? 'Deselect all' : 'Select all'}
+                  </button>
                 </div>
 
-                <div className="space-y-2.5">
-                  {extraction.items.map((item, i) => {
-                    const isApproved = approvedItems.has(i);
-                    const lowConf = (item.confidence_score || 0) < 0.6;
-                    return (
-                      <div
-                        key={i}
-                        className={`rounded-xl p-4 border transition-all ${
-                          isApproved
-                            ? 'border-dos-success/40 bg-dos-success/5'
-                            : lowConf
-                            ? 'border-dos-warning/40 bg-dos-warning/5'
-                            : 'border-dos-border bg-dos-surface2'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap mb-1.5">
-                              <TypeBadge type={item.item_type || item.type} />
-                              <ConfidenceBadge score={item.confidence_score} />
-                              {lowConf && (
-                                <span className="text-[10px] text-dos-warning">⚠ Low confidence</span>
-                              )}
-                            </div>
-                            <h4 className="text-sm font-semibold">{item.title}</h4>
-                            {item.suggested_owner_name && (
-                              <div className="text-xs text-dos-muted mt-1.5">
-                                Owner: <span className="text-dos-text">{item.suggested_owner_name}</span>
-                                {item.suggested_owner_confidence_reason && (
-                                  <span className="text-dos-muted/60"> — {item.suggested_owner_confidence_reason.slice(0, 60)}</span>
-                                )}
-                              </div>
-                            )}
-                            {item.unrecognised_person && (
-                              <div className="text-xs text-dos-warning mt-1">
-                                ⚠ Unrecognised: {item.unrecognised_person} — resolve in People tab
-                              </div>
-                            )}
-                            {item.potential_duplicates?.length > 0 && (
-                              <div className="mt-2 px-2.5 py-1.5 bg-dos-warning/10 border border-dos-warning/25 rounded-lg">
-                                <div className="text-[11px] text-dos-warning font-medium">
-                                  ⚠ Possible duplicate
-                                </div>
-                                {item.potential_duplicates.slice(0, 2).map((d, di) => (
-                                  <div key={di} className="text-[11px] text-dos-muted mt-0.5">
-                                    "{d.existing_title}" — {d.similarity}% match
-                                    <span className="text-dos-muted/60 ml-1">(existing graph task)</span>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                          <button
-                            onClick={() => toggleApproval(i)}
-                            className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all shrink-0 text-lg ${
-                              isApproved
-                                ? 'bg-dos-success text-white scale-110'
-                                : 'bg-dos-surface hover:bg-dos-success/15 text-dos-muted hover:text-dos-success'
-                            }`}
-                          >
-                            👍
-                          </button>
-                        </div>
+                <div className="space-y-6">
+                  {buckets.new.length > 0 && (
+                    <div>
+                      <BucketHeader title={isSalesMode ? 'New Subtasks' : 'New'} count={buckets.new.length} tone="info" />
+                      <div className="space-y-2.5">
+                        {buckets.new.map(({ item, idx }) => (
+                          <ItemCard
+                            key={idx}
+                            item={item}
+                            index={idx}
+                            bucket="new"
+                            approved={approvedItems.has(idx)}
+                            edits={itemEdits[idx] || {}}
+                            onToggleApprove={toggleApproval}
+                            onEditOwner={editOwner}
+                            onEditProject={editProject}
+                            onEditOpportunity={editOpportunity}
+                            onEditSubtaskType={editSubtaskType}
+                            members={members}
+                            projects={projects}
+                            opportunities={opportunityNodes}
+                            tasksById={tasksById}
+                            resolvedOwnerId={ownerIdByItemIdx.get(idx) ?? null}
+                            resolvedOpportunityId={opportunityIdByItemIdx.get(idx) ?? null}
+                            isSalesMode={isSalesMode}
+                          />
+                        ))}
                       </div>
-                    );
-                  })}
+                    </div>
+                  )}
+
+                  {!isSalesMode && buckets.possible_duplicate.length > 0 && (
+                    <div>
+                      <BucketHeader
+                        title="Possible Duplicate"
+                        count={buckets.possible_duplicate.length}
+                        tone="warn"
+                        hint={'will attach an “i” suggestion instead of creating a new task'}
+                      />
+                      <div className="space-y-2.5">
+                        {buckets.possible_duplicate.map(({ item, idx }) => (
+                          <ItemCard
+                            key={idx}
+                            item={item}
+                            index={idx}
+                            bucket="possible_duplicate"
+                            approved={approvedItems.has(idx)}
+                            edits={itemEdits[idx] || {}}
+                            onToggleApprove={toggleApproval}
+                            onEditOwner={editOwner}
+                            onEditProject={editProject}
+                            onEditOpportunity={editOpportunity}
+                            onEditSubtaskType={editSubtaskType}
+                            members={members}
+                            projects={projects}
+                            opportunities={opportunityNodes}
+                            tasksById={tasksById}
+                            resolvedOwnerId={ownerIdByItemIdx.get(idx) ?? null}
+                            resolvedOpportunityId={opportunityIdByItemIdx.get(idx) ?? null}
+                            isSalesMode={false}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {buckets.unidentified.length > 0 && (
+                    <div>
+                      <BucketHeader
+                        title="Unidentified"
+                        count={buckets.unidentified.length}
+                        tone="warn"
+                        hint={isSalesMode ? 'pick an opportunity and subtask type to enable push' : 'pick an owner and project to enable push'}
+                      />
+                      <div className="space-y-2.5">
+                        {buckets.unidentified.map(({ item, idx }) => (
+                          <ItemCard
+                            key={idx}
+                            item={item}
+                            index={idx}
+                            bucket="unidentified"
+                            approved={approvedItems.has(idx)}
+                            edits={itemEdits[idx] || {}}
+                            onToggleApprove={toggleApproval}
+                            onEditOwner={editOwner}
+                            onEditProject={editProject}
+                            onEditOpportunity={editOpportunity}
+                            onEditSubtaskType={editSubtaskType}
+                            members={members}
+                            projects={projects}
+                            opportunities={opportunityNodes}
+                            tasksById={tasksById}
+                            resolvedOwnerId={ownerIdByItemIdx.get(idx) ?? null}
+                            resolvedOpportunityId={opportunityIdByItemIdx.get(idx) ?? null}
+                            isSalesMode={isSalesMode}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
-                {/* Commit footer */}
                 <div className="mt-5 pt-4 border-t border-dos-border flex items-center justify-between">
                   <div className="text-xs text-dos-muted">
                     {approvedItems.size} of {extraction.items.length} approved
                   </div>
                   <button
-                    onClick={() => setShowCommitModal(true)}
-                    disabled={approvedItems.size === 0}
+                    onClick={pushToPeople}
+                    disabled={approvedItems.size === 0 || pushLoading}
                     className="btn-primary flex items-center gap-1.5"
                   >
-                    Review & Commit ({approvedItems.size})
+                    Push to People ({approvedItems.size})
                     <ArrowRight size={13} />
                   </button>
                 </div>
@@ -626,24 +916,6 @@ export default function MeetingExtract() {
         )}
       </div>
 
-      {/* Smart Commit Modal */}
-      {showCommitModal && approvedData && (
-        <SmartCommitModal
-          open={showCommitModal}
-          items={approvedData.approvedItemsList}
-          workflowOrder={approvedData.workflowOrder}
-          connections={approvedData.connections}
-          attachSuggestions={approvedData.attachSuggestions}
-          peopleMatches={approvedData.peopleMatches}
-          projectName={projectName}
-          existingNodes={existingNodes}
-          fingerprint={result?.fingerprint}
-          existingTaskUpdates={result?.existing_task_updates || []}
-          projects={data?.projects || []}
-          onConfirm={handleCommit}
-          onCancel={() => setShowCommitModal(false)}
-        />
-      )}
       <AssistantFab />
     </div>
   );

@@ -18,6 +18,15 @@ const EXAMPLE_QUERIES = [
   'Which milestones are at risk of slipping?',
 ];
 
+const SALES_EXAMPLE_QUERIES = [
+  'Which deals are stalling in the pipeline?',
+  "What's our win rate this campaign?",
+  'Who has the most deals in Negotiating?',
+  "Which companies haven't been contacted in over a week?",
+  "What's our total pipeline value?",
+  'Log a note on the latest deal.',
+];
+
 function intentIcon(type) {
   const t = String(type || '').toLowerCase();
   if (t === 'escalate')    return ArrowUpRight;
@@ -507,7 +516,7 @@ export default function OrgAIChat() {
                     </p>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2 w-full max-w-xl">
-                    {EXAMPLE_QUERIES.map((q) => (
+                    {(data?.projects?.some((p) => p.project_type === 'campaign') ? SALES_EXAMPLE_QUERIES : EXAMPLE_QUERIES).map((q) => (
                       <button
                         key={q}
                         type="button"
@@ -665,18 +674,45 @@ export default function OrgAIChat() {
             {/* Input */}
             <div className="px-6 lg:px-6 py-4 border-t border-dos-border bg-white/50">
               <div className="flex gap-2">
-                <input
+                <textarea
                   ref={inputRef}
                   value={input}
-                  onChange={(e) => setInput(e.target.value)}
+                  rows={1}
+                  onChange={(e) => {
+                    setInput(e.target.value);
+                    e.target.style.height = 'auto';
+                    e.target.style.height = `${e.target.scrollHeight}px`;
+                  }}
                   onKeyDown={(e) => {
-                    if (e.key !== 'Enter' || e.shiftKey || loading) return;
-                    e.preventDefault();
-                    sendMessage();
+                    if (e.key === 'Enter' && !e.shiftKey && !loading) {
+                      e.preventDefault();
+                      sendMessage();
+                      // Reset height after clearing
+                      setTimeout(() => {
+                        if (inputRef.current) {
+                          inputRef.current.style.height = 'auto';
+                          inputRef.current.style.height = '2.25rem';
+                        }
+                      }, 0);
+                      return;
+                    }
+                    if (e.key === 'Tab' && e.shiftKey) {
+                      e.preventDefault();
+                      const el = e.target;
+                      const start = el.selectionStart;
+                      const end = el.selectionEnd;
+                      const newVal = input.substring(0, start) + '  ' + input.substring(end);
+                      setInput(newVal);
+                      setTimeout(() => {
+                        el.selectionStart = start + 2;
+                        el.selectionEnd = start + 2;
+                      }, 0);
+                    }
                   }}
                   placeholder="Ask Carrot a question…"
-                  className="input-field flex-1"
+                  className="input-field flex-1 resize-none overflow-hidden"
                   disabled={loading}
+                  style={{ minHeight: '2.25rem', maxHeight: '12rem' }}
                 />
                 <button
                   type="button"

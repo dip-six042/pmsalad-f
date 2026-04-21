@@ -97,7 +97,7 @@ function initTriggerConfig(templateId, memberIds = []) {
   return cfg;
 }
 
-export default function SetupWorkspaceModal({ projectId, project, onClose, onSuccess }) {
+export default function SetupWorkspaceModal({ projectId, project, preferredTemplate, onClose, onSuccess }) {
   const { currentUserId } = useApp();
   const { data: bootstrap } = useWorkspaceData();
   const avatarInputRef = useRef(null);
@@ -133,15 +133,16 @@ export default function SetupWorkspaceModal({ projectId, project, onClose, onSuc
   const [wsColor, setWsColor] = useState('#6C5CE7');
 
   // Step 2 — Template
-  const [templateId, setTemplateId] = useState('engineering');
+  const initialTemplate = (preferredTemplate && TEMPLATE_COLUMNS[preferredTemplate]) ? preferredTemplate : 'engineering';
+  const [templateId, setTemplateId] = useState(initialTemplate);
   const [columnLabels, setColumnLabels] = useState(() => {
-    const cols = TEMPLATE_COLUMNS.engineering;
+    const cols = TEMPLATE_COLUMNS[initialTemplate] || TEMPLATE_COLUMNS.engineering;
     return Object.fromEntries(cols.map((c) => [c.id, c.label]));
   });
   const [wsContributors, setWsContributors] = useState(() => [...stakeholderIds]);
 
   // Step 3 — Workflow
-  const [triggerConfig, setTriggerConfig] = useState(() => initTriggerConfig('engineering'));
+  const [triggerConfig, setTriggerConfig] = useState(() => initTriggerConfig(initialTemplate));
 
   // When template changes, reset column labels and trigger config
   function handleTemplateChange(id) {

@@ -4,10 +4,12 @@
 // Tabs: Review | Flow | People | Attach
 // ============================================================================
 import React, { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { X, ArrowRight, CheckCircle, AlertCircle, Circle, Users } from 'lucide-react';
 import { fetchAuthJSON, API } from '../lib/apiClient';
 import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
 import { WORKSPACE_ROLE } from '../lib/workspaceRole';
+import { BOOTSTRAP_QUERY_KEY } from '../lib/queryConstants';
 
 const TYPE_META = {
   task:          { label: 'Task',       colorClass: 'text-blue-400',   style: { background: 'rgba(59,130,246,0.12)', border: '1px solid rgba(59,130,246,0.35)', color: '#93C5FD' } },
@@ -51,13 +53,25 @@ function ReviewTab({ assignments, workspaceRole }) {
               {items.map((a, i) => {
                 const node = a.node;
                 if (!node) return null;
+                const isSalesItem = a.intent === 'add_subtask_to_opportunity';
                 const typeMeta = TYPE_META[node.type] || TYPE_META.task;
+                const subtaskTypeLabels = { note: 'Note', follow_up: 'Follow-Up', checklist: 'Checklist' };
+                const subtaskLabel = isSalesItem && node.subtask_type ? subtaskTypeLabels[node.subtask_type] : null;
                 return (
                   <div key={i} className="flex items-start gap-2.5 px-3 py-3 rounded-xl border border-dos-border bg-dos-surface2">
-                    <span style={typeMeta.style} className="text-[10px] font-bold px-2 py-0.5 rounded shrink-0 mt-0.5">
-                      {typeMeta.label}
-                    </span>
+                    {subtaskLabel ? (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded shrink-0 mt-0.5 bg-dos-accent/15 text-dos-accent border border-dos-accent/30">
+                        {subtaskLabel}
+                      </span>
+                    ) : (
+                      <span style={typeMeta.style} className="text-[10px] font-bold px-2 py-0.5 rounded shrink-0 mt-0.5">
+                        {typeMeta.label}
+                      </span>
+                    )}
                     <div className="flex-1 min-w-0">
+                      {isSalesItem && node.opportunity_name && (
+                        <p className="text-[10px] text-dos-accent font-semibold mb-0.5 truncate">{node.opportunity_name}</p>
+                      )}
                       <p className="text-xs font-medium text-dos-text truncate">{node.title}</p>
                       {node.source_excerpt && (
                         <p className="text-[10px] text-dos-muted mt-0.5 italic leading-snug line-clamp-2">
@@ -68,7 +82,7 @@ function ReviewTab({ assignments, workspaceRole }) {
                         <p className="text-[10px] text-dos-warning mt-0.5">Due: {node.due_date}</p>
                       )}
                     </div>
-                    {node.priority && (
+                    {!isSalesItem && node.priority && (
                       <span className={`text-[10px] font-bold shrink-0 ${
                         node.priority === 'urgent' ? 'text-red-400' :
                         node.priority === 'high' ? 'text-orange-400' :
@@ -272,7 +286,9 @@ function AttachTab({ assignments }) {
 export default function PersonalReviewModal({ review, currentUserId, onClose, onCommitted, onDismissed }) {
   const [activeTab, setActiveTab] = useState('review');
   const [loading, setLoading] = useState(false);
+  const [mappingNotice, setMappingNotice] = useState(null);
   const [error, setError] = useState(null);
+  const queryClient = useQueryClient();
   const { workspaceRole } = useWorkspacePersona();
   const isEmployee = workspaceRole === WORKSPACE_ROLE.CONTRIBUTOR;
   const isAdmin = !isEmployee;
@@ -280,11 +296,12 @@ export default function PersonalReviewModal({ review, currentUserId, onClose, on
   const assignments = review?.node_assignments || [];
   const projectNames = (review?.project_ids || []).join(', ');
 
+  // Sales mode: all assignments carry add_subtask_to_opportunity intent
+  const isSalesReview = assignments.length > 0 && assignments.every((a) => a.intent === 'add_subtask_to_opportunity');
+
   const tabs = [
     { id: 'review',  label: 'Review',  badge: assignments.length },
-    ...(!isEmployee ? [{ id: 'flow', label: 'Flow', badge: null }] : []),
     { id: 'people',  label: 'People',  badge: null },
-    ...(!isEmployee ? [{ id: 'attach', label: 'Attach', badge: null }] : []),
   ];
 
   const taskCount = assignments.filter((a) => a.relationship === 'task').length;
@@ -300,10 +317,17 @@ export default function PersonalReviewModal({ review, currentUserId, onClose, on
         body: JSON.stringify({ user_id: currentUserId }),
       });
       if (res.success) {
-        onCommitted(review.id);
+        setMappingNotice('Mapping AI is syncing your graph…');
+        // Mapping AI runs in setImmediate after the response; give it a beat
+        // before refetching the bootstrap so new nodes + edges are visible.
+        setTimeout(() => {
+          queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+          setMappingNotice(null);
+          onCommitted(review.id);
+        }, 1500);
       }
     } catch (err) {
-      setError(err.message || 'Failed to commit');
+      setError(err.message || 'Failed to push to project');
     } finally {
       setLoading(false);
     }
@@ -381,17 +405,20 @@ export default function PersonalReviewModal({ review, currentUserId, onClose, on
         {/* Tab body */}
         <div className="flex-1 overflow-y-auto px-6 py-5">
           {activeTab === 'review'  && <ReviewTab assignments={assignments} workspaceRole={workspaceRole} />}
-          {activeTab === 'flow'    && <FlowTab assignments={assignments} />}
           {activeTab === 'people'  && <PeopleTab assignments={assignments} />}
-          {activeTab === 'attach'  && <AttachTab assignments={assignments} />}
         </div>
 
         {/* Footer */}
         <div className="px-6 py-4 border-t border-dos-border shrink-0">
           {error && <p className="text-xs text-dos-danger mb-3">{error}</p>}
+          {mappingNotice && (
+            <p className="text-xs text-dos-accent mb-3">{mappingNotice}</p>
+          )}
           <div className="flex items-center justify-between gap-4">
             <p className="text-xs text-dos-muted">
-              Committing adds these to <span className="text-dos-text font-medium">My Graph</span> in the workspace.
+              {isSalesReview
+                ? 'Adding subtasks directly to your opportunity cards.'
+                : 'Pushing creates real tasks in your project and triggers Mapping AI to recompute dependencies.'}
             </p>
             <div className="flex gap-2 shrink-0">
               <button
@@ -406,7 +433,7 @@ export default function PersonalReviewModal({ review, currentUserId, onClose, on
                 disabled={loading}
                 className="btn-primary text-xs px-5 py-2 flex items-center gap-1.5 disabled:opacity-50"
               >
-                {loading ? 'Committing…' : 'Commit to My Graph'}
+                {loading ? 'Pushing…' : isSalesReview ? 'Push to Campaign' : 'Push to Project'}
                 {!loading && <CheckCircle size={13} />}
               </button>
             </div>

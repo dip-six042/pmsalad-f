@@ -1,9 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { X, Check, Upload, Save } from 'lucide-react';
+import { X, Check, Upload, Save, Download, Archive } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { API } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
 import { useWorkspaceData } from '../data/useWorkspaceData';
 import { useApp } from '../context/AppContext';
+import { BOOTSTRAP_QUERY_KEY } from '../lib/queryConstants';
+import { getAccessToken } from '../lib/apiClient';
 
 const AVATAR_EMOJIS = ['⚙️','🚀','📊','💡','🎯','🔧','📱','🌐','🔐','📋','⚡','🧠','💼','📣','🔬','🏗️'];
 const AVATAR_COLORS = ['#6C5CE7','#3B82F6','#22C55E','#F59E0B','#EF4444','#EC4899','#64748B'];
@@ -11,9 +14,59 @@ const AVATAR_COLORS = ['#6C5CE7','#3B82F6','#22C55E','#F59E0B','#EF4444','#EC489
 export default function WorkspaceSettingsModal({ projectId, project, workspaceMeta, workflowColumns, onClose, onSaved }) {
   const { data: bootstrap } = useWorkspaceData();
   const { currentUserId } = useApp();
+  const queryClient = useQueryClient();
   const avatarInputRef = useRef(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  // Lifecycle state
+  const isOwner = project?.owner_id === currentUserId;
+  const [showEndConfirm, setShowEndConfirm] = useState(false);
+  const [showReinitOption, setShowReinitOption] = useState(false);
+  const [endLoading, setEndLoading] = useState(false);
+
+  async function handleExport(format) {
+    try {
+      const token = getAccessToken();
+      const url = `${API}/kanban/workspace/${projectId}/export?format=${format}&user_id=${currentUserId}`;
+      const resp = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+      if (!resp.ok) throw new Error('Export failed');
+      const blob = await resp.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `workspace-export-${projectId}.${format === 'csv' ? 'csv' : 'json'}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch (err) {
+      setError(err.message || 'Export failed.');
+    }
+  }
+
+  async function handleEndWorkspace(reinit = false) {
+    setEndLoading(true);
+    setError('');
+    try {
+      if (reinit) {
+        await fetchAuthJSON(`${API}/kanban/workspace/${projectId}/reinitialize`, {
+          method: 'POST',
+          body: JSON.stringify({ user_id: currentUserId }),
+        });
+      } else {
+        await fetchAuthJSON(`${API}/kanban/workspace/${projectId}/archive`, {
+          method: 'POST',
+          body: JSON.stringify({ user_id: currentUserId }),
+        });
+      }
+      queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+      onSaved();
+    } catch (err) {
+      setError(err.message || 'Failed to end workspace.');
+    } finally {
+      setEndLoading(false);
+      setShowEndConfirm(false);
+    }
+  }
 
   // Identity fields
   const [wsName, setWsName] = useState(workspaceMeta.name || '');
@@ -45,6 +98,12 @@ export default function WorkspaceSettingsModal({ projectId, project, workspaceMe
     (workflowColumns || []).map((c) => ({ id: c.id, label: c.label, color: c.color }))
   );
 
+  // Sales-specific settings
+  const isSalesWorkspace = workspaceMeta?.template_id === 'sales';
+  const [salesCurrency, setSalesCurrency] = useState(workspaceMeta?.sales_currency || 'USD');
+  const [salesProducts, setSalesProducts] = useState(workspaceMeta?.sales_products || []);
+  const [newProduct, setNewProduct] = useState('');
+
   function toggleContributor(id) {
     setWsContributors((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
   }
@@ -54,17 +113,22 @@ export default function WorkspaceSettingsModal({ projectId, project, workspaceMe
     setSaving(true);
     setError('');
     try {
+      const payload = {
+        name: wsName.trim(),
+        emoji: wsAvatarUrl ? wsEmoji : wsEmoji,
+        avatar_url: wsAvatarUrl || null,
+        color: wsColor,
+        contributor_ids: wsContributors,
+        column_labels: Object.fromEntries(columns.map((c) => [c.id, c.label])),
+        user_id: currentUserId || undefined,
+      };
+      if (isSalesWorkspace) {
+        payload.sales_currency = salesCurrency;
+        payload.sales_products = salesProducts;
+      }
       await fetchAuthJSON(`${API}/kanban/workspace/${projectId}`, {
         method: 'PATCH',
-        body: JSON.stringify({
-          name: wsName.trim(),
-          emoji: wsAvatarUrl ? wsEmoji : wsEmoji,
-          avatar_url: wsAvatarUrl || null,
-          color: wsColor,
-          contributor_ids: wsContributors,
-          column_labels: Object.fromEntries(columns.map((c) => [c.id, c.label])),
-          user_id: currentUserId || undefined,
-        }),
+        body: JSON.stringify(payload),
       });
       onSaved();
     } catch (err) {
@@ -186,6 +250,145 @@ export default function WorkspaceSettingsModal({ projectId, project, workspaceMe
                     />
                   </div>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {/* Sales Settings */}
+          {isSalesWorkspace && (
+            <div className="space-y-4 p-4 bg-dos-surface2 rounded-xl border border-dos-border">
+              <label className="text-[10px] text-dos-muted uppercase tracking-wider font-semibold block">Sales Settings</label>
+
+              <div>
+                <label className="text-[10px] text-dos-muted uppercase tracking-wider block mb-1.5">Currency</label>
+                <select
+                  value={salesCurrency}
+                  onChange={(e) => setSalesCurrency(e.target.value)}
+                  className="bg-dos-surface border border-dos-border rounded-lg px-3 py-1.5 text-xs text-dos-text focus:outline-none focus:ring-1 focus:ring-dos-accent w-40"
+                >
+                  {['USD', 'EUR', 'GBP', 'NGN', 'CAD', 'AUD', 'JPY', 'INR', 'BRL', 'CHF'].map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="text-[10px] text-dos-muted uppercase tracking-wider block mb-1.5">Products Being Sold</label>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {salesProducts.map((p, i) => (
+                    <span key={i} className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-dos-accent/10 text-dos-accent border border-dos-accent/20 text-[10px] font-medium">
+                      {p}
+                      <button
+                        type="button"
+                        onClick={() => setSalesProducts((prev) => prev.filter((_, j) => j !== i))}
+                        className="hover:text-dos-danger"
+                      >
+                        <X size={9} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    value={newProduct}
+                    onChange={(e) => setNewProduct(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && newProduct.trim()) {
+                        setSalesProducts((prev) => [...prev, newProduct.trim()]);
+                        setNewProduct('');
+                      }
+                    }}
+                    placeholder="Add a product (press Enter)"
+                    className="flex-1 bg-dos-surface border border-dos-border rounded-lg px-3 py-1.5 text-xs text-dos-text focus:outline-none focus:ring-1 focus:ring-dos-accent"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Workspace Lifecycle — owner only */}
+          {isOwner && (
+            <div className="border border-red-500/25 rounded-xl p-4 space-y-3">
+              <div className="text-[10px] text-red-400 uppercase tracking-wider font-semibold">Workspace Lifecycle</div>
+
+              {/* Export */}
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-xs text-dos-text font-medium">Export Data</div>
+                  <div className="text-[10px] text-dos-muted">Download tasks, subtasks, meetings, and decisions.</div>
+                </div>
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={() => handleExport('json')}
+                    className="flex items-center gap-1 text-[10px] px-2.5 py-1.5 rounded-lg border border-dos-border text-dos-muted hover:text-dos-text hover:border-dos-accent/40 transition-all"
+                  >
+                    <Download size={10} /> JSON
+                  </button>
+                  <button
+                    onClick={() => handleExport('csv')}
+                    className="flex items-center gap-1 text-[10px] px-2.5 py-1.5 rounded-lg border border-dos-border text-dos-muted hover:text-dos-text hover:border-dos-accent/40 transition-all"
+                  >
+                    <Download size={10} /> CSV
+                  </button>
+                </div>
+              </div>
+
+              {/* End Workspace */}
+              <div className="pt-3 border-t border-red-500/20">
+                {!showEndConfirm ? (
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-xs text-dos-text font-medium">End Workspace</div>
+                      <div className="text-[10px] text-dos-muted">Archives this workspace. Data stays read-only. Members lose nav access.</div>
+                    </div>
+                    <button
+                      onClick={() => setShowEndConfirm(true)}
+                      className="flex items-center gap-1.5 text-[10px] px-3 py-1.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500/20 transition-all"
+                    >
+                      <Archive size={10} /> End Workspace
+                    </button>
+                  </div>
+                ) : !showReinitOption ? (
+                  <div className="space-y-2">
+                    <p className="text-xs text-dos-text font-medium">Are you sure?</p>
+                    <p className="text-[10px] text-dos-muted">Members will lose nav access. All data is preserved read-only.</p>
+                    <div className="flex gap-2 flex-wrap">
+                      <button
+                        onClick={() => handleEndWorkspace(false)}
+                        disabled={endLoading}
+                        className="text-[10px] px-3 py-1.5 rounded-lg bg-red-500/15 border border-red-500/35 text-red-400 hover:bg-red-500/25 transition-all disabled:opacity-50"
+                      >
+                        {endLoading ? 'Archiving…' : 'Archive Workspace'}
+                      </button>
+                      <button
+                        onClick={() => setShowReinitOption(true)}
+                        className="text-[10px] px-3 py-1.5 rounded-lg border border-dos-border text-dos-muted hover:text-dos-text transition-all"
+                      >
+                        Start Fresh for Same Project
+                      </button>
+                      <button onClick={() => setShowEndConfirm(false)} className="text-[10px] text-dos-muted hover:text-dos-text transition-colors">
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <p className="text-xs text-dos-text font-medium">Archive + Start Fresh?</p>
+                    <p className="text-[10px] text-dos-muted">A new workspace will be created for the same project. Old data stays archived.</p>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => handleEndWorkspace(true)}
+                        disabled={endLoading}
+                        className="text-[10px] px-3 py-1.5 rounded-lg bg-dos-accent text-white hover:bg-dos-accent/90 transition-all disabled:opacity-50"
+                      >
+                        {endLoading ? 'Creating…' : 'Archive + Start Fresh'}
+                      </button>
+                      <button onClick={() => setShowReinitOption(false)} className="text-[10px] text-dos-muted hover:text-dos-text transition-colors">
+                        Back
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

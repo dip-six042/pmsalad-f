@@ -76,14 +76,14 @@ export default function NotificationsModal() {
   );
 
   async function handleNotificationActivate(n) {
-    if (!n.read && n.id) {
+    if (n.id) {
       try {
-        await fetchAuthJSON(`${API}/notifications/${encodeURIComponent(n.id)}/read`, {
-          method: 'PATCH',
-          body: JSON.stringify({ user_id: currentUserId }),
-        });
+        await fetchAuthJSON(
+          `${API}/notifications/${encodeURIComponent(n.id)}?user_id=${encodeURIComponent(currentUserId)}`,
+          { method: 'DELETE' },
+        );
       } catch {
-        /* still navigate if mark-read fails (e.g. legacy / static id) */
+        /* still navigate if dismiss fails */
       }
       void queryClient.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
     }

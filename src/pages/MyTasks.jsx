@@ -308,6 +308,11 @@ function TaskCard({ node, members, onOpen, onStatusChange, allNodes, okrLink, ge
 
   function handleTitleClick() {
     const projectId = getNodeProjectId ? getNodeProjectId(node) : null;
+    // Follow-up tasks originated from a sales subtask → open the parent opportunity card
+    if (node.follow_up_parent_id && projectId) {
+      navigate(`/execution/kanban?project_id=${projectId}&task=${node.follow_up_parent_id}&tab=subtasks`);
+      return;
+    }
     if (projectId) {
       navigate(`/execution/kanban?project_id=${projectId}&task=${node.id}`);
     } else {
@@ -790,8 +795,11 @@ export default function MyTasks() {
   const okrPlans = data?.okr_plans || [];
   const currentUser = members.find(m => m.id === currentUserId);
 
-  // Find which OKR key result a given node contributes to
+  // Find which OKR key result a given node contributes to.
+  // Returns null for follow-up nodes — linked KRs are only shown inside the opportunity card.
   function findKRForNode(nodeId) {
+    const node = allNodes.find((n) => n.id === nodeId);
+    if (node?.follow_up_parent_id) return null;
     for (const plan of okrPlans) {
       for (const obj of (plan.objectives || [])) {
         for (const kr of (obj.key_results || [])) {

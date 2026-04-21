@@ -15,6 +15,7 @@ import {
   Plus, Map as MapIcon, LayoutList, Kanban, ChevronDown, Flag, Calendar, User,
   AlertTriangle, CheckCircle, Circle, Clock, Link2, CheckSquare, X,
   Layers, ZoomIn, Filter, Search, Bug, Zap, Star, Package, Sparkles, GitBranch, Info,
+  DollarSign, Building2, TrendingUp, Users, BarChartHorizontal,
 } from 'lucide-react';
 import { useWorkspaceData, BOOTSTRAP_QUERY_KEY } from '../data/useWorkspaceData';
 import UserAvatar from '../components/UserAvatar';
@@ -25,8 +26,19 @@ import { useWorkspacePersona } from '../hooks/useWorkspacePersona';
 import { WORKSPACE_ROLE, ORG_FULL_ACCESS_ROLES } from '../lib/workspaceRole';
 import { useTerminology } from '../hooks/useTerminology';
 import TicketDetailPanel from '../components/TicketDetailPanel';
+import CreateTicketModal from '../components/CreateTicketModal';
+import SalesContactsTab from '../components/SalesContactsTab';
+import SalesConversionsTab from '../components/SalesConversionsTab';
+import GanttView from './GanttView';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
+const CATEGORY_CONFIG = {
+  startup:    { label: 'Startup',    color: '#3B82F6' },
+  smb:        { label: 'SMB',        color: '#22C55E' },
+  mid_market: { label: 'Mid-market', color: '#F59E0B' },
+  enterprise: { label: 'Enterprise', color: '#8B5CF6' },
+};
+
 const PRIORITY_CONFIG = {
   urgent: { label: 'Urgent', color: '#EF4444', icon: '🔴' },
   high:   { label: 'High',   color: '#F97316', icon: '🟠' },
@@ -83,197 +95,122 @@ function reconcileKanbanBoardAfterDrop(prev, cardId, targetColumnId, cardSnapsho
   return { ...prev, columns: columns.map((c, i) => (i === targetIdx ? { ...c, cards } : c)) };
 }
 
-// ── Create ticket modal ───────────────────────────────────────────────────────
-function CreateTicketModal({ projectId, defaultColumn, members, workspaceMembers, currentUserId, onClose, onCreated }) {
-  const [title, setTitle] = useState('');
-  const [ticketType, setTicketType] = useState('task');
-  const [priority, setPriority] = useState('medium');
-  const [ownerId, setOwnerId] = useState('');
-  const [dueDate, setDueDate] = useState('');
-  const [labels, setLabels] = useState('');
-  const [storyPoints, setStoryPoints] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [submitError, setSubmitError] = useState('');
-  const { TC } = useTerminology();
-  const assigneeChoices = workspaceMembers.length > 0 ? workspaceMembers : members;
-
-  async function submit(e) {
-    e.preventDefault();
-    if (!title.trim()) return;
-    setSaving(true);
-    setSubmitError('');
-    try {
-      const res = await fetchAuthJSON(`${API}/tasks`, {
-        method: 'POST',
-        body: JSON.stringify({
-          title: title.trim(),
-          type: 'internal',
-          project_id: projectId,
-          ticket_type: ticketType,
-          priority,
-          owner_id: ownerId || null,
-          due_date: dueDate || null,
-          workflow_status: defaultColumn || 'todo',
-          labels: labels ? labels.split(',').map((l) => l.trim()).filter(Boolean) : [],
-          story_points: storyPoints ? parseInt(storyPoints, 10) : null,
-          user_id: currentUserId || undefined,
-        }),
-      });
-      onCreated(res?.task?.id || null);
-    } catch (err) {
-      setSubmitError(err?.message || 'Could not create task.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative w-full max-w-md bg-dos-surface border border-dos-border rounded-2xl shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-dos-border">
-          <h3 className="text-sm font-semibold text-dos-text">New {TC}</h3>
-          <button type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-dos-surface2 text-dos-muted">
-            <X size={14} />
-          </button>
-        </div>
-        <form onSubmit={submit} className="p-5 space-y-4">
-          <input
-            autoFocus
-            required
-            className="w-full bg-dos-surface2 border border-dos-border rounded-lg px-3 py-2.5 text-sm text-dos-text placeholder-dos-muted focus:outline-none focus:ring-1 focus:ring-dos-accent focus:border-dos-accent"
-            placeholder={`${TC} title…`}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[10px] text-dos-muted uppercase tracking-wider mb-1">Type</label>
-              <select
-                className="w-full bg-dos-surface2 border border-dos-border rounded-lg px-2.5 py-2 text-xs text-dos-text focus:outline-none focus:ring-1 focus:ring-dos-accent"
-                value={ticketType}
-                onChange={(e) => setTicketType(e.target.value)}
-              >
-                <option value="task">Task</option>
-                <option value="bug">Bug</option>
-                <option value="feature">Feature</option>
-                <option value="story">Story</option>
-                <option value="epic">Epic</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[10px] text-dos-muted uppercase tracking-wider mb-1">Priority</label>
-              <select
-                className="w-full bg-dos-surface2 border border-dos-border rounded-lg px-2.5 py-2 text-xs text-dos-text focus:outline-none focus:ring-1 focus:ring-dos-accent"
-                value={priority}
-                onChange={(e) => setPriority(e.target.value)}
-              >
-                <option value="urgent">Urgent</option>
-                <option value="high">High</option>
-                <option value="medium">Medium</option>
-                <option value="low">Low</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[10px] text-dos-muted uppercase tracking-wider mb-1">Assignee</label>
-              {assigneeChoices.length > 0 ? (
-                <select
-                  className="w-full bg-dos-surface2 border border-dos-border rounded-lg px-2.5 py-2 text-xs text-dos-text focus:outline-none focus:ring-1 focus:ring-dos-accent"
-                  value={ownerId}
-                  onChange={(e) => setOwnerId(e.target.value)}
-                >
-                  <option value="">Unassigned</option>
-                  {assigneeChoices.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                </select>
-              ) : (
-                <div className="w-full bg-dos-surface2 border border-dos-border rounded-lg px-2.5 py-2 text-xs text-dos-muted">
-                  No workspace members — task will be unassigned
-                </div>
-              )}
-            </div>
-            <div>
-              <label className="block text-[10px] text-dos-muted uppercase tracking-wider mb-1">Due Date</label>
-              <input
-                type="date"
-                className="w-full bg-dos-surface2 border border-dos-border rounded-lg px-2.5 py-2 text-xs text-dos-text focus:outline-none focus:ring-1 focus:ring-dos-accent"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[10px] text-dos-muted uppercase tracking-wider mb-1">Labels (comma-sep)</label>
-              <input
-                className="w-full bg-dos-surface2 border border-dos-border rounded-lg px-2.5 py-2 text-xs text-dos-text placeholder-dos-muted focus:outline-none focus:ring-1 focus:ring-dos-accent"
-                placeholder="backend, payments"
-                value={labels}
-                onChange={(e) => setLabels(e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] text-dos-muted uppercase tracking-wider mb-1">Story Points</label>
-              <input
-                type="number"
-                min="0"
-                max="100"
-                className="w-full bg-dos-surface2 border border-dos-border rounded-lg px-2.5 py-2 text-xs text-dos-text placeholder-dos-muted focus:outline-none focus:ring-1 focus:ring-dos-accent"
-                placeholder="1, 2, 3, 5, 8…"
-                value={storyPoints}
-                onChange={(e) => setStoryPoints(e.target.value)}
-              />
-            </div>
-          </div>
-
-          {submitError && (
-            <div className="text-[11px] text-dos-danger bg-dos-danger/10 border border-dos-danger/25 rounded-lg px-2.5 py-1.5">
-              {submitError}
-            </div>
-          )}
-
-          <div className="flex items-center justify-end gap-2.5 pt-1">
-            <button type="button" onClick={onClose} className="px-4 py-2 text-xs text-dos-muted hover:text-dos-text transition-colors">
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving || !title.trim()}
-              className="px-4 py-2 bg-dos-accent text-white rounded-lg text-xs font-medium hover:bg-dos-accent/90 transition-colors disabled:opacity-50"
-            >
-              {saving ? 'Creating…' : `Create ${TC}`}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
+// CreateTicketModal is imported from components/CreateTicketModal.jsx above
 
 // ── Kanban Card ───────────────────────────────────────────────────────────────
-function KanbanCard({ card, onDragStart, onDragEnd, onClick, isDragging, canDrag, isSyncing = false }) {
+function KanbanCard({ card, onDragStart, onDragEnd, onClick, isDragging, canDrag, isSyncing = false, isSalesWorkspace = false }) {
   const priority = PRIORITY_CONFIG[card.priority] || PRIORITY_CONFIG.medium;
   const TypeIcon = TICKET_TYPE_ICON[card.ticket_type] || TICKET_TYPE_ICON.task;
   const isOverdue = card.due_date && new Date(card.due_date) < new Date() && card.status !== 'resolved';
   const isBlocked = card.status === 'blocked' || card.workflow_status === 'blocked';
 
+  const wrapperClass = `group relative bg-white border rounded-xl px-3.5 py-3 transition-all select-none ${
+    isDragging
+      ? 'opacity-40 scale-95 border-dos-border'
+      : isBlocked
+        ? 'border-dos-danger/30 hover:border-dos-danger/50 hover:-translate-y-px'
+        : 'border-dos-border/60 hover:border-dos-accent/40 hover:-translate-y-px'
+  } ${canDrag ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`;
+
+  const formatCurrency = (val, cur = 'USD') => {
+    if (!val) return null;
+    try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: cur, maximumFractionDigits: 0 }).format(val); }
+    catch { return `${cur} ${val}`; }
+  };
+
+  if (isSalesWorkspace) {
+    const companyInitials = (card.company_name || '').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+    return (
+      <div
+        draggable={canDrag}
+        onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; onDragStart(card.id); }}
+        onDragEnd={onDragEnd}
+        onClick={() => onClick(card.id)}
+        className={wrapperClass}
+        style={{ boxShadow: isDragging ? 'none' : '0 1px 3px rgba(0,0,0,0.06)' }}
+      >
+        {/* Labels */}
+        {(card.labels || []).length > 0 && (
+          <div className="flex flex-wrap gap-1 mb-2">
+            {card.labels.slice(0, 3).map((l) => (
+              <span key={l} style={{ background: `${labelColor(l)}18`, color: labelColor(l), borderRadius: 3, padding: '1px 5px', fontSize: 9, fontWeight: 600, letterSpacing: '0.02em' }}>{l}</span>
+            ))}
+          </div>
+        )}
+
+        {/* Company row */}
+        {card.company_name && (
+          <div className="flex items-center gap-1.5 mb-1.5">
+            {card.company_logo ? (
+              <img src={card.company_logo} alt="" className="w-4 h-4 rounded object-cover shrink-0" />
+            ) : (
+              <div className="w-4 h-4 rounded bg-dos-accent/15 text-dos-accent flex items-center justify-center shrink-0" style={{ fontSize: 7, fontWeight: 700 }}>{companyInitials}</div>
+            )}
+            <span className="text-[10px] font-semibold text-dos-text truncate">{card.company_name}</span>
+          </div>
+        )}
+
+        {/* Title */}
+        <div className="text-xs font-medium text-dos-text leading-snug mb-2 group-hover:text-dos-accent transition-colors pr-2">
+          {isBlocked && <AlertTriangle size={10} className="inline mr-1 text-dos-danger shrink-0" />}
+          {card.title}
+        </div>
+
+        {/* Product */}
+        {card.product_sold && (
+          <div className="text-[9px] text-dos-muted mb-1.5 truncate">{card.product_sold}</div>
+        )}
+
+        {/* Footer */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            {card.expected_close_date && (
+              <span className="flex items-center gap-0.5 text-[9px] text-dos-muted">
+                <Calendar size={9} />
+                {new Date(card.expected_close_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+              </span>
+            )}
+            {card.deal_value > 0 && (
+              <span className="text-[9px] font-semibold text-emerald-600">
+                {formatCurrency(card.deal_value, card.deal_currency)}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {card.company_category && (() => {
+              const cat = CATEGORY_CONFIG[card.company_category] || { label: card.company_category, color: '#6B7280' };
+              return (
+                <span style={{ background: `${cat.color}18`, color: cat.color, borderRadius: 3, padding: '1px 5px', fontSize: 9, fontWeight: 600 }}>
+                  {cat.label}
+                </span>
+              );
+            })()}
+            {card.has_inference && (
+              <span title="AI inferred a status change — click to review"><Info size={11} className="text-dos-warning" /></span>
+            )}
+            {card.suggestion_count > 0 && (
+              <span title={`${card.suggestion_count} AI suggestion${card.suggestion_count === 1 ? '' : 's'} — click to review`}>
+                <Info size={11} className="text-dos-accent" />
+              </span>
+            )}
+            {card.owner && <UserAvatar userId={card.owner.id} name={card.owner.name} size={17} />}
+          </div>
+        </div>
+        {isSyncing && (
+          <div className="absolute bottom-2 right-2 text-[9px] text-dos-accent bg-dos-accent/10 border border-dos-accent/25 rounded px-1.5 py-0.5" />
+        )}
+      </div>
+    );
+  }
+
+  // ── Standard engineering card ──
   return (
     <div
       draggable={canDrag}
       onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; onDragStart(card.id); }}
       onDragEnd={onDragEnd}
       onClick={() => onClick(card.id)}
-      className={`group relative bg-white border rounded-xl px-3.5 py-3 transition-all select-none ${
-        isDragging
-          ? 'opacity-40 scale-95 border-dos-border'
-          : isBlocked
-            ? 'border-dos-danger/30 hover:border-dos-danger/50 hover:-translate-y-px'
-            : 'border-dos-border/60 hover:border-dos-accent/40 hover:-translate-y-px'
-      } ${canDrag ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`}
+      className={wrapperClass}
       style={{ boxShadow: isDragging ? 'none' : '0 1px 3px rgba(0,0,0,0.06)' }}
     >
       {/* Labels row */}
@@ -342,6 +279,12 @@ function KanbanCard({ card, onDragStart, onDragEnd, onClick, isDragging, canDrag
               <Info size={11} className="text-dos-warning" />
             </span>
           )}
+          {/* AI suggestions indicator (duplicate merges, status updates, subtasks) */}
+          {card.suggestion_count > 0 && (
+            <span title={`${card.suggestion_count} AI suggestion${card.suggestion_count === 1 ? '' : 's'} — click to review`}>
+              <Info size={11} className="text-dos-accent" />
+            </span>
+          )}
           {/* Priority dot */}
           <span style={{ width: 6, height: 6, borderRadius: '50%', background: priority.color, flexShrink: 0 }} title={priority.label} />
           {/* Assignee avatar */}
@@ -364,7 +307,7 @@ function KanbanCard({ card, onDragStart, onDragEnd, onClick, isDragging, canDrag
 }
 
 // ── Kanban Column ─────────────────────────────────────────────────────────────
-function KanbanColumn({ column, cards, onDrop, onDragOver, onCardDragStart, onCardDragEnd, draggedId, onCardClick, onCreateInColumn, isLast, canMoveCard, syncingCardIds }) {
+function KanbanColumn({ column, cards, onDrop, onDragOver, onCardDragStart, onCardDragEnd, draggedId, onCardClick, onCreateInColumn, isLast, canMoveCard, syncingCardIds, isSalesWorkspace = false }) {
   const [isDragTarget, setIsDragTarget] = useState(false);
 
   function handleDragOver(e) {
@@ -423,6 +366,7 @@ function KanbanColumn({ column, cards, onDrop, onDragOver, onCardDragStart, onCa
             isDragging={draggedId === card.id}
             canDrag={canMoveCard(card)}
             isSyncing={syncingCardIds?.has(card.id)}
+            isSalesWorkspace={isSalesWorkspace}
           />
         ))}
         {cards.length === 0 && (
@@ -440,23 +384,42 @@ function KanbanColumn({ column, cards, onDrop, onDragOver, onCardDragStart, onCa
 }
 
 // ── List View (fallback) ──────────────────────────────────────────────────────
-function ListView({ columns, members, onCardClick }) {
+function ListView({ columns, members, onCardClick, isSalesWorkspace = false }) {
   const allCards = columns.flatMap((col) =>
     col.cards.map((c) => ({ ...c, column: col }))
   );
+
+  const formatCurrency = (val, cur = 'USD') => {
+    if (!val) return '—';
+    try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: cur, maximumFractionDigits: 0 }).format(val); }
+    catch { return `${cur} ${val}`; }
+  };
 
   return (
     <div className="w-full overflow-x-auto">
       <table className="w-full text-xs">
         <thead>
           <tr className="border-b border-dos-border">
-            <th className="text-left px-3 py-2.5 text-[10px] text-dos-muted uppercase tracking-wider font-semibold">Ticket</th>
-            <th className="text-left px-3 py-2.5 text-[10px] text-dos-muted uppercase tracking-wider font-semibold">Title</th>
-            <th className="text-left px-3 py-2.5 text-[10px] text-dos-muted uppercase tracking-wider font-semibold">Status</th>
-            <th className="text-left px-3 py-2.5 text-[10px] text-dos-muted uppercase tracking-wider font-semibold">Assignee</th>
-            <th className="text-left px-3 py-2.5 text-[10px] text-dos-muted uppercase tracking-wider font-semibold">Priority</th>
-            <th className="text-left px-3 py-2.5 text-[10px] text-dos-muted uppercase tracking-wider font-semibold">Due</th>
-            <th className="text-right px-3 py-2.5 text-[10px] text-dos-muted uppercase tracking-wider font-semibold">Pts</th>
+            {isSalesWorkspace ? (
+              <>
+                <th className="text-left px-3 py-2.5 text-[10px] text-dos-muted uppercase tracking-wider font-semibold">Company</th>
+                <th className="text-left px-3 py-2.5 text-[10px] text-dos-muted uppercase tracking-wider font-semibold">Title</th>
+                <th className="text-left px-3 py-2.5 text-[10px] text-dos-muted uppercase tracking-wider font-semibold">Status</th>
+                <th className="text-left px-3 py-2.5 text-[10px] text-dos-muted uppercase tracking-wider font-semibold">Assignee</th>
+                <th className="text-right px-3 py-2.5 text-[10px] text-dos-muted uppercase tracking-wider font-semibold">Deal Value</th>
+                <th className="text-left px-3 py-2.5 text-[10px] text-dos-muted uppercase tracking-wider font-semibold">Expected Close</th>
+              </>
+            ) : (
+              <>
+                <th className="text-left px-3 py-2.5 text-[10px] text-dos-muted uppercase tracking-wider font-semibold">Ticket</th>
+                <th className="text-left px-3 py-2.5 text-[10px] text-dos-muted uppercase tracking-wider font-semibold">Title</th>
+                <th className="text-left px-3 py-2.5 text-[10px] text-dos-muted uppercase tracking-wider font-semibold">Status</th>
+                <th className="text-left px-3 py-2.5 text-[10px] text-dos-muted uppercase tracking-wider font-semibold">Assignee</th>
+                <th className="text-left px-3 py-2.5 text-[10px] text-dos-muted uppercase tracking-wider font-semibold">Priority</th>
+                <th className="text-left px-3 py-2.5 text-[10px] text-dos-muted uppercase tracking-wider font-semibold">Due</th>
+                <th className="text-right px-3 py-2.5 text-[10px] text-dos-muted uppercase tracking-wider font-semibold">Pts</th>
+              </>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -464,6 +427,45 @@ function ListView({ columns, members, onCardClick }) {
             const priority = PRIORITY_CONFIG[card.priority] || PRIORITY_CONFIG.medium;
             const owner = card.owner;
             const isOverdue = card.due_date && new Date(card.due_date) < new Date() && card.status !== 'resolved';
+
+            if (isSalesWorkspace) {
+              const companyInitials = (card.company_name || '').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+              return (
+                <tr key={card.id} onClick={() => onCardClick(card.id)} className="border-b border-dos-border/50 hover:bg-dos-surface2 cursor-pointer transition-colors">
+                  <td className="px-3 py-2.5">
+                    <div className="flex items-center gap-1.5">
+                      {card.company_logo ? (
+                        <img src={card.company_logo} alt="" className="w-4 h-4 rounded object-cover" />
+                      ) : card.company_name ? (
+                        <div className="w-4 h-4 rounded bg-dos-accent/15 text-dos-accent flex items-center justify-center" style={{ fontSize: 7, fontWeight: 700 }}>{companyInitials}</div>
+                      ) : null}
+                      <span className="text-dos-text font-medium truncate max-w-32">{card.company_name || '—'}</span>
+                    </div>
+                  </td>
+                  <td className="px-3 py-2.5 text-dos-text font-medium max-w-72 truncate">{card.title}</td>
+                  <td className="px-3 py-2.5">
+                    <span style={{ background: `${card.column.color}18`, color: card.column.color, borderRadius: 4, padding: '1px 7px', fontSize: 10, fontWeight: 500 }}>
+                      {card.column.label}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2.5">
+                    {owner ? (
+                      <div className="flex items-center gap-1.5">
+                        <UserAvatar userId={owner.id} name={owner.name} size={16} />
+                        <span className="text-dos-text truncate max-w-24">{owner.name.split(' ')[0]}</span>
+                      </div>
+                    ) : <span className="text-dos-muted">—</span>}
+                  </td>
+                  <td className="px-3 py-2.5 text-right font-mono text-emerald-600 font-semibold">
+                    {card.deal_value > 0 ? formatCurrency(card.deal_value, card.deal_currency) : '—'}
+                  </td>
+                  <td className="px-3 py-2.5 text-dos-muted">
+                    {card.expected_close_date ? new Date(card.expected_close_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '—'}
+                  </td>
+                </tr>
+              );
+            }
+
             return (
               <tr
                 key={card.id}
@@ -663,11 +665,15 @@ export default function KanbanBoard() {
     staleTime: 20_000,
   });
 
+  const [initialDrawerTab, setInitialDrawerTab] = useState(null);
+
   // Open task from deep-link: ?task= or legacy ?node=
   useEffect(() => {
     const nodeParam = searchParams.get('task') || searchParams.get('node');
     if (nodeParam && boardData?.columns) {
       setSelectedNodeId(nodeParam);
+      const tabParam = searchParams.get('tab');
+      if (tabParam) setInitialDrawerTab(tabParam);
     }
   }, [searchParams, boardData]);
 
@@ -739,6 +745,16 @@ export default function KanbanBoard() {
       color: ws.color || currentProject?.workspace_color || '#6C5CE7',
     };
   }, [boardData, currentProject]);
+
+  const isSalesWorkspace = boardData?.workspace_meta?.template_id === 'sales';
+
+  // Contacts query for sales workspaces (used by CreateTicketModal + SalesContactsTab)
+  const { data: contactsData } = useQuery({
+    queryKey: ['contacts', effectiveProjectId],
+    queryFn: () => fetchAuthJSON(`${API}/contacts?project_id=${effectiveProjectId}`),
+    enabled: !!effectiveProjectId && isSalesWorkspace,
+    staleTime: 30_000,
+  });
 
   // ── Drag-and-drop handlers ──────────────────────────────────────────────────
   function handleCardDragStart(nodeId) {
@@ -992,6 +1008,34 @@ export default function KanbanBoard() {
               >
                 <MapIcon size={12} /> My Map
               </Link>
+              {!isSalesWorkspace && (
+                <button
+                  type="button"
+                  onClick={() => setView('gantt')}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-all ${view === 'gantt' ? 'bg-dos-accent text-white' : 'text-dos-muted hover:text-dos-text'}`}
+                  title="Weekly Gantt view"
+                >
+                  <BarChartHorizontal size={12} /> Gantt
+                </button>
+              )}
+              {isSalesWorkspace && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setView('conversions')}
+                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-all ${view === 'conversions' ? 'bg-dos-accent text-white' : 'text-dos-muted hover:text-dos-text'}`}
+                  >
+                    <TrendingUp size={12} /> Conversions
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setView('contacts')}
+                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-all ${view === 'contacts' ? 'bg-dos-accent text-white' : 'text-dos-muted hover:text-dos-text'}`}
+                  >
+                    <Users size={12} /> Contacts
+                  </button>
+                </>
+              )}
             </div>
 
 
@@ -1238,14 +1282,31 @@ export default function KanbanBoard() {
                 isLast={idx === displayColumns.length - 1}
                 canMoveCard={(card) => card.owner_id === currentUserId || isWorkspaceOwner}
                 syncingCardIds={syncingCardIds}
+                isSalesWorkspace={isSalesWorkspace}
               />
             ))}
           </div>
         </div>
+      ) : view === 'gantt' && !isSalesWorkspace ? (
+        <div className="flex-1 overflow-auto">
+          <GanttView
+            projectId={effectiveProjectId}
+            workspaceMeta={boardData?.workspace_meta}
+            onOpenTask={(id) => setSelectedNodeId(id)}
+          />
+        </div>
+      ) : view === 'contacts' && isSalesWorkspace ? (
+        <div className="flex-1 overflow-auto p-4">
+          <SalesContactsTab projectId={effectiveProjectId} />
+        </div>
+      ) : view === 'conversions' && isSalesWorkspace ? (
+        <div className="flex-1 overflow-auto p-4">
+          <SalesConversionsTab projectId={effectiveProjectId} />
+        </div>
       ) : (
         <div className="flex-1 overflow-auto p-4">
           <div className="bg-dos-surface border border-dos-border rounded-xl overflow-hidden">
-            <ListView columns={displayColumns} members={members} onCardClick={handleCardClick} />
+            <ListView columns={displayColumns} members={members} onCardClick={handleCardClick} isSalesWorkspace={isSalesWorkspace} />
           </div>
         </div>
       )}
@@ -1260,6 +1321,10 @@ export default function KanbanBoard() {
           currentUserId={currentUserId}
           onClose={() => setShowCreateModal(false)}
           onCreated={handleTicketCreated}
+          isSalesWorkspace={isSalesWorkspace}
+          contacts={contactsData?.contacts || []}
+          salesProducts={boardData?.workspace_meta?.sales_products || []}
+          salesCurrency={boardData?.workspace_meta?.sales_currency || 'USD'}
         />
       )}
 
@@ -1271,7 +1336,9 @@ export default function KanbanBoard() {
           currentUserId={currentUserId}
           isWorkspaceOwner={isWorkspaceOwner}
           workflowColumns={boardData?.columns}
-          onClose={() => setSelectedNodeId(null)}
+          workspaceMeta={boardData?.workspace_meta}
+          initialTab={initialDrawerTab}
+          onClose={() => { setSelectedNodeId(null); setInitialDrawerTab(null); }}
         />
       )}
 

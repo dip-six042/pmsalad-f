@@ -2,6 +2,25 @@ import React, { createContext, useContext, useState, useCallback, useEffect } fr
 import { usePageState } from '../data/usePageState';
 import { AUTH_USER_UPDATED_EVENT } from '../lib/apiClient';
 
+// Avatars are stored outside the dos: namespace so clearSession() never wipes them.
+// The only removal path is the explicit "Remove" button in Settings.
+const AVATAR_STORAGE_KEY = 'dos_user_avatars';
+
+function loadAvatars() {
+  try {
+    const raw = localStorage.getItem(AVATAR_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function persistAvatars(map) {
+  try {
+    localStorage.setItem(AVATAR_STORAGE_KEY, JSON.stringify(map));
+  } catch { /* ignore quota errors */ }
+}
+
 const AppContext = createContext(null);
 
 /**
@@ -64,16 +83,17 @@ export function AppProvider({ children }) {
   const [taskPositions, setTaskPositions] = usePageState('task_positions', {}, 'node_positions');
   const [selectedProjectId, setSelectedProjectId] = usePageState('selected_project_id', null);
   const [slackConnected, setSlackConnected] = usePageState('slack_connected', false);
-  const [avatarMap, setAvatarMap] = usePageState('app_user_avatars', {});
+  const [avatarMap, setAvatarMap] = useState(loadAvatars);
 
   const setAvatarForUser = useCallback((userId, dataUrl) => {
     setAvatarMap((prev) => {
       const next = { ...(prev && typeof prev === 'object' ? prev : {}) };
       if (dataUrl == null) delete next[userId];
       else next[userId] = dataUrl;
+      persistAvatars(next);
       return next;
     });
-  }, [setAvatarMap]);
+  }, []);
 
   const syncCurrentUserFromSession = useCallback(() => {
     try {

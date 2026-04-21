@@ -12,10 +12,14 @@ const TYPE_SOURCE_LABELS = {
   escalation_warning: 'Escalation',
   assignment: 'Assignment',
   meeting_review: 'Meeting',
+  meeting_status_inference: 'Meeting',
   dependency_unblocked: 'Dependency',
   submitter_note: 'Submitter note',
   workspace_added: 'Workspace',
   workspace_invite: 'Workspace',
+  deal_stage_change: 'Deal',
+  deal_won: 'Deal Won',
+  deal_lost: 'Deal Lost',
 };
 
 /**
@@ -75,6 +79,20 @@ export function getNotificationTarget(notification, ctx = {}) {
   const task = node_id ? tasks.find((n) => n.id === node_id) : null;
   const projectId = node_id ? resolveProjectIdForTask(node_id, tasks, projects) : null;
 
+  if (type === 'deal_stage_change' || type === 'deal_won' || type === 'deal_lost') {
+    const pid = notification.project_id;
+    if (pid) {
+      return {
+        path: '/execution/kanban',
+        search: node_id
+          ? `?project_id=${encodeURIComponent(pid)}&task=${encodeURIComponent(node_id)}`
+          : `?project_id=${encodeURIComponent(pid)}`,
+        projectId: pid,
+      };
+    }
+    return { path: '/execution/kanban', projectId: null };
+  }
+
   if (type === 'workspace_added' || type === 'workspace_invite') {
     const pid = notification.project_id;
     if (pid) {
@@ -104,6 +122,15 @@ export function getNotificationTarget(notification, ctx = {}) {
   }
 
   if (type === 'comment' || type === 'mention' || type === 'comment_reply') {
+    return {
+      path: '/execution/map',
+      openTask: { taskId: node_id, projectId },
+      openNode: { nodeId: node_id, projectId },
+      projectId,
+    };
+  }
+
+  if (type === 'meeting_status_inference') {
     return {
       path: '/execution/map',
       openTask: { taskId: node_id, projectId },

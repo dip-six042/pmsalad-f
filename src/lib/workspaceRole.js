@@ -163,14 +163,15 @@ export function resolveWorkspaceRoleFromStoredUser(stored, teamMembers) {
  */
 export function isRouteAllowed(workspaceRole, pathname, opts = {}) {
   const p = pathname || '/';
-  const { isWorkspaceOwner = false } = opts;
+  const { isWorkspaceOwner = false, meetingsAiEnabled = false } = opts;
 
-  // Meetings AI + meeting tooling — workspace-owner-only (owns ≥ 1 project).
+  // Meetings AI + meeting tooling — gated by backend canAccessMeetingsAI()
+  // (Phase 0: owner only; Phase 1: owner OR calendar organizer).
   const meetingsAi =
     p.startsWith('/workflow/meetings') ||
     p === '/meeting-extract' ||
     p.startsWith('/meeting-search');
-  if (meetingsAi) return isWorkspaceOwner;
+  if (meetingsAi) return meetingsAiEnabled || isWorkspaceOwner;
 
   if (hasOrgWideScope(workspaceRole)) return true;
 

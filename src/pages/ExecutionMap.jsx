@@ -1146,8 +1146,12 @@ function ExecutionMapInner() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [showFilters, setShowFilters] = useState(false);
   // Persisted so it survives project-switch remounts (mapKey change causes full remount).
-  // modeParam (?mode=team) takes precedence on first navigation; afterwards the stored value wins.
+  // URL ?mode param always wins over localStorage so "My Map" (?mode=personal) reliably opens personal.
   const [mapMode, setMapMode] = usePageState('map_mode', modeParam === 'team' ? 'team' : 'personal');
+  useEffect(() => {
+    if (modeParam === 'personal' || modeParam === 'team') setMapMode(modeParam);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // run once on mount — overrides any stale localStorage value
   const [teamViewMemberId, setTeamViewMemberId] = useState(null);
   const [teamPanelOpen, setTeamPanelOpen] = useState(false);
   const [selectedTeamDept, setSelectedTeamDept] = useState(null);
@@ -1223,9 +1227,9 @@ function ExecutionMapInner() {
     if (!canSeeTeamMode && mapMode === 'team') setMapMode('personal');
   }, [canSeeTeamMode, mapMode]);
 
-  // CEO is always read-only.
-  // Team leads, PMs, and project owners are read-only when viewing team maps; can edit in personal map.
-  const mapReadOnly = isCEO || ((isTeamLead || isPM || isProjectOwner) && mapMode === 'team');
+  // Team map: read-only for CEOs (org-wide shared view) and non-workspace-owners.
+  // Personal map: always editable — layout is stored per-user, never affects the shared DAG.
+  const mapReadOnly = mapMode === 'team' && (isCEO || !isWorkspaceOwner);
   const canMoveNode = useCallback((n) => {
     if (!n) return false;
     if (isWorkspaceOwner || n.owner_id === currentUserId) return true;

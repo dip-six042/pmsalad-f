@@ -41,7 +41,7 @@ const NAV = [
     id: 'workflow',
     label: 'Workflow',
     items: [
-      { label: 'Meetings AI', path: '/workflow/meetings', icon: MeetingsAIIcon, requiredWorkspaceRoles: ALL, requireWorkspaceOwnership: true },
+      { label: 'Meetings AI', path: '/workflow/meetings', icon: MeetingsAIIcon, requiredWorkspaceRoles: ALL, requireMeetingsAIAccess: true },
       { label: 'Approvals', path: '/workflow/approvals', icon: ApprovalsIcon, requiredWorkspaceRoles: ALL },
       { label: 'Escalations', path: '/workflow/escalations', icon: EscalationsIcon, requiredWorkspaceRoles: ALL },
     ],
@@ -70,10 +70,11 @@ const NAV = [
   },
 ];
 
-function SectionGroup({ group, location, collapsed, workspaceRole, badgeMap = {}, isOwner = false }) {
+function SectionGroup({ group, location, collapsed, workspaceRole, badgeMap = {}, isOwner = false, meetingsAiEnabled = false }) {
   const visibleItems = group.items.filter((i) => {
     if (!navItemAllowed(workspaceRole, i)) return false;
     if (i.requireWorkspaceOwnership && !isOwner) return false;
+    if (i.requireMeetingsAIAccess && !meetingsAiEnabled) return false;
     return true;
   });
   if (visibleItems.length === 0) return null;
@@ -300,6 +301,7 @@ export default function Sidebar() {
   });
 
   const isOwner = isPerWorkspaceOwner(currentUserId, data?.projects || []);
+  const meetingsAiEnabled = data?.meetings_ai?.enabled === true;
 
   const myTasksCount = (data?.tasks || []).filter(
     (n) => n.owner_id === currentUserId && n.status !== 'resolved' && !n.parent_node_id,
@@ -440,6 +442,7 @@ export default function Sidebar() {
               workspaceRole={workspaceRole}
               badgeMap={badgeMap}
               isOwner={isOwner}
+              meetingsAiEnabled={meetingsAiEnabled}
             />
             {group.id === 'execution' && myWorkspaces.length > 0 && (
               <div className="mb-1">

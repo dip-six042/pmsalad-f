@@ -1,21 +1,22 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Plus, FileText, ChevronRight, ArrowUpRight, Hand, Search, Trash2, X, Loader2, CheckCircle, Calendar, ClipboardList } from 'lucide-react';
-import { useWorkspaceData, apiPost } from '../data/useWorkspaceData';
+import { Plus, FileText, ChevronRight, ArrowUpRight, Hand, Search, Trash2, X, Loader2, CheckCircle, Calendar, ClipboardList, ChevronDown, ExternalLink, Save, Video } from 'lucide-react';
+import { useWorkspaceData, apiPost, BOOTSTRAP_QUERY_KEY } from '../data/useWorkspaceData';
 import { useCarrotSessionStorage } from '../data/useCarrotSessionStorage';
 import { TaskChip, AILabel } from '../components/SharedComponents';
 import { useLocation } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { useWorkspaceViewScope, useLeadershipCapabilities } from '../hooks/useWorkspaceScope';
 import WorkspaceScopeToggle from '../components/WorkspaceScopeToggle';
-import { getEffectiveTenantSlug } from '../lib/apiClient';
+import { getEffectiveTenantSlug, fetchAuthJSON, API } from '../lib/apiClient';
+import { useQueryClient } from '@tanstack/react-query';
 
 const EXAMPLE_QUERIES = [
   'What is blocking the most people right now?',
   'Who owns the highest-risk dependency this week?',
   'Why is this project behind schedule?',
   'What decisions are still waiting on approval?',
-  'Who is most responsible for the current delay?',
-  'Which milestones are at risk of slipping?',
+  'Prepare me for my next meeting',
+  'Schedule a 30-min sync with the team tomorrow at 10am',
 ];
 
 const SALES_EXAMPLE_QUERIES = [
@@ -29,22 +30,161 @@ const SALES_EXAMPLE_QUERIES = [
 
 function intentIcon(type) {
   const t = String(type || '').toLowerCase();
-  if (t === 'escalate')    return ArrowUpRight;
-  if (t === 'nudge')       return Hand;
-  if (t === 'schedule')    return Calendar;
-  if (t === 'check')       return Search;
-  if (t === 'mark_complete') return CheckCircle;
+  if (t === 'escalate')       return ArrowUpRight;
+  if (t === 'nudge')          return Hand;
+  if (t === 'schedule')       return Calendar;
+  if (t === 'check')          return Search;
+  if (t === 'mark_complete')  return CheckCircle;
+  if (t === 'create_meeting') return Calendar;
   if (t === 'create_task' || t === 'update_task') return ClipboardList;
   return ClipboardList;
 }
 
 function intentIconClass(type) {
   const t = String(type || '').toLowerCase();
-  if (t === 'escalate')      return 'text-dos-accent';
-  if (t === 'nudge')         return 'text-orange-500';
-  if (t === 'mark_complete') return 'text-dos-success';
-  if (t === 'schedule')      return 'text-dos-blue';
+  if (t === 'escalate')       return 'text-dos-accent';
+  if (t === 'nudge')          return 'text-orange-500';
+  if (t === 'mark_complete')  return 'text-dos-success';
+  if (t === 'schedule')       return 'text-dos-blue';
+  if (t === 'create_meeting') return 'text-blue-500';
   return 'text-dos-blue';
+}
+
+// ── Meeting Prep Briefing Card ─────────────────────────────────────────────────
+function MeetingPrepCard({ prep, eventId, onSaveNotes }) {
+  const [openSection, setOpenSection] = useState('context');
+  const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  async function saveNotes() {
+    if (!eventId) return;
+    setSaving(true);
+    try {
+      await fetchAuthJSON(`${API}/carrot/meeting-prep/${eventId}/save-notes`, {
+        method: 'POST', body: JSON.stringify({ notes }),
+      });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+      if (onSaveNotes) onSaveNotes(notes);
+    } catch { /* ignore */ } finally { setSaving(false); }
+  }
+
+  const sections = [
+    {
+      key: 'context', title: 'Context & Background',
+      render: () => <p className="text-xs text-dos-text leading-relaxed">{prep.context_background || 'No context generated.'}</p>,
+    },
+    {
+      key: 'open_items', title: `Open Items (${prep.open_items?.length || 0})`,
+      render: () => prep.open_items?.length
+        ? <ul className="space-y-1">{prep.open_items.map((it, i) => <li key={i} className="text-xs text-dos-text flex gap-1.5"><span className="text-dos-accent shrink-0">→</span>{it}</li>)}</ul>
+        : <p className="text-xs text-dos-muted">No open items from prior meetings.</p>,
+    },
+    {
+      key: 'things', title: `Things You Own (${prep.things_you_own?.length || 0})`,
+      render: () => prep.things_you_own?.length
+        ? <ul className="space-y-1">{prep.things_you_own.map((t, i) => <li key={i} className="text-xs flex items-start gap-1.5"><span className={`shrink-0 px-1 rounded text-[9px] font-bold uppercase ${t.status === 'blocked' ? 'text-red-600 bg-red-500/10' : 'text-dos-muted bg-dos-surface2'}`}>{t.status}</span><span className="text-dos-text">{t.task}</span>{t.note && <span className="text-dos-muted">· {t.note}</span>}</li>)}</ul>
+        : <p className="text-xs text-dos-muted">No tasks found.</p>,
+    },
+    {
+      key: 'questions', title: `Questions to Ask (${prep.questions_to_ask?.length || 0})`,
+      render: () => prep.questions_to_ask?.length
+        ? <ul className="space-y-1">{prep.questions_to_ask.map((q, i) => <li key={i} className="text-xs text-dos-text flex gap-1.5"><span className="text-dos-muted shrink-0">{i + 1}.</span>{q}</li>)}</ul>
+        : <p className="text-xs text-dos-muted">No suggested questions.</p>,
+    },
+    {
+      key: 'docs', title: `Documents (${prep.documents_to_review?.length || 0})`,
+      render: () => prep.documents_to_review?.length
+        ? <ul className="space-y-1.5">{prep.documents_to_review.map((d, i) => <li key={i} className="text-xs">
+            {d.url
+              ? <a href={d.url} target="_blank" rel="noopener noreferrer" className="text-dos-accent hover:underline flex items-center gap-1">{d.title}<ExternalLink size={9} /></a>
+              : <span className="text-dos-text font-medium">{d.title}</span>}
+            {d.description && <div className="text-dos-muted">{d.description}</div>}
+          </li>)}</ul>
+        : <p className="text-xs text-dos-muted">No documents attached.</p>,
+    },
+  ];
+
+  return (
+    <div className="space-y-1.5 mt-1">
+      {sections.map((s) => (
+        <div key={s.key} className="rounded-lg border border-dos-border overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setOpenSection(openSection === s.key ? null : s.key)}
+            className="w-full flex items-center justify-between px-3 py-2 text-left bg-dos-surface2/60 hover:bg-dos-surface2 transition-colors"
+          >
+            <span className="text-[11px] font-semibold text-dos-text">{s.title}</span>
+            <ChevronDown size={11} className={`text-dos-muted transition-transform ${openSection === s.key ? 'rotate-180' : ''}`} />
+          </button>
+          {openSection === s.key && (
+            <div className="px-3 py-2.5 bg-white/40">{s.render()}</div>
+          )}
+        </div>
+      ))}
+
+      {/* Prep notes */}
+      <div className="rounded-lg border border-dos-border overflow-hidden">
+        <div className="px-3 py-2 bg-dos-surface2/60 text-[11px] font-semibold text-dos-text">My Prep Notes</div>
+        <div className="px-3 py-2.5 bg-white/40 space-y-2">
+          <textarea
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Add your own notes before the meeting…"
+            rows={3}
+            className="w-full text-xs bg-transparent border border-dos-border rounded-lg p-2 text-dos-text placeholder:text-dos-muted resize-none focus:outline-none focus:border-dos-accent"
+          />
+          <button
+            type="button"
+            onClick={saveNotes}
+            disabled={saving || !notes.trim()}
+            className="flex items-center gap-1.5 text-[10px] text-dos-accent hover:text-dos-accent/80 disabled:opacity-50 transition-colors"
+          >
+            {saving ? <Loader2 size={10} className="animate-spin" /> : <Save size={10} />}
+            {saved ? 'Saved!' : 'Save notes'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Create Meeting Result Card ─────────────────────────────────────────────────
+function CreateMeetingResultCard({ data, onPrepare }) {
+  if (!data) return null;
+  return (
+    <div className="rounded-xl border border-blue-400/30 bg-blue-50/60 px-4 py-3 text-xs space-y-2">
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-blue-600">Meeting created ✓</div>
+      <div className="text-dos-text font-medium">{data.title}</div>
+      {data.start && (
+        <div className="text-dos-muted">
+          {new Date(data.start).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+          {data.end && ` – ${new Date(data.end).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2 pt-1">
+        {data.meet_link && (
+          <a href={data.meet_link} target="_blank" rel="noopener noreferrer"
+            className="flex items-center gap-1 text-[10px] text-green-700 bg-green-500/10 border border-green-500/20 rounded-lg px-2 py-1 hover:bg-green-500/20 transition-colors">
+            <Video size={10} /> Join Google Meet
+          </a>
+        )}
+        {data.event_url && (
+          <a href={data.event_url} target="_blank" rel="noopener noreferrer"
+            className="flex items-center gap-1 text-[10px] text-blue-600 bg-blue-500/10 border border-blue-500/20 rounded-lg px-2 py-1 hover:bg-blue-500/20 transition-colors">
+            <ExternalLink size={10} /> View in Calendar
+          </a>
+        )}
+        {data.event_id && onPrepare && (
+          <button type="button" onClick={() => onPrepare(data.title)}
+            className="flex items-center gap-1 text-[10px] text-dos-accent bg-dos-accent/10 border border-dos-accent/20 rounded-lg px-2 py-1 hover:bg-dos-accent/20 transition-colors">
+            <ClipboardList size={10} /> Prepare for this meeting
+          </button>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function hasStructuredLayout(c) {
@@ -135,6 +275,7 @@ function StructuredAssistantBody({ content, renderAnswer }) {
 export default function OrgAIChat() {
   const { data } = useWorkspaceData();
   const { currentUserId } = useApp();
+  const qc = useQueryClient();
   const [viewScope, setViewScope] = useWorkspaceViewScope();
   const { canBroadenScope, broadScopeTarget } = useLeadershipCapabilities();
   const selectedUser = currentUserId;
@@ -149,10 +290,12 @@ export default function OrgAIChat() {
   const [input, setInput] = useState('');
   const [sessionSearch, setSessionSearch] = useState('');
   const [loading, setLoading] = useState(false);
+  const [activityStatus, setActivityStatus] = useState(null); // 'thinking' | 'executing' | null
   // tracks which action buttons are mid-request: Set of "msgIndex_intentIndex"
   const [actionLoadingKeys, setActionLoadingKeys] = useState(() => new Set());
   const scrollRef = useRef(null);
   const inputRef = useRef(null);
+  const thinkingStartRef = useRef(null);
   const location = useLocation();
   const prefillText = location.state?.prefill || null;
 
@@ -230,6 +373,8 @@ export default function OrgAIChat() {
 
     setInput('');
     setLoading(true);
+    setActivityStatus('thinking');
+    thinkingStartRef.current = Date.now();
 
     updateActiveSession((s) => ({
       ...s,
@@ -246,10 +391,18 @@ export default function OrgAIChat() {
         context_scope: canBroadenScope ? viewScope : 'personal',
       });
 
+      const thinking_ms = thinkingStartRef.current ? Date.now() - thinkingStartRef.current : null;
+
+      // Invalidate board + bootstrap caches so Kanban reflects Carrot's changes immediately
+      if (res?.action_result?.success || res?.bulk_results?.some((r) => r.success)) {
+        qc.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+        qc.invalidateQueries({ queryKey: ['kanban-board'] });
+      }
+
       updateActiveSession((s) => ({
         ...s,
         lastActive: Date.now(),
-        messages: [...(s.messages || []), { role: 'assistant', content: res }],
+        messages: [...(s.messages || []), { role: 'assistant', content: { ...res, thinking_ms } }],
       }));
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Request failed';
@@ -272,6 +425,8 @@ export default function OrgAIChat() {
       }));
     } finally {
       setLoading(false);
+      setActivityStatus(null);
+      thinkingStartRef.current = null;
       // Input is disabled while loading; refocus after re-enable so the next question can be typed without clicking.
       setTimeout(() => inputRef.current?.focus(), 0);
     }
@@ -279,6 +434,7 @@ export default function OrgAIChat() {
 
   const handleAction = useCallback(async (intent, msgContext, actionKey) => {
     setActionLoadingKeys((prev) => new Set([...prev, actionKey]));
+    setActivityStatus('executing');
     try {
       const result = await apiPost('/org-ai/action', {
         intent: {
@@ -287,6 +443,7 @@ export default function OrgAIChat() {
           node_id:   intent.node_id || null,
           member_id: intent.member_id || null,
           description: intent.description || '',
+          payload:   intent.payload || undefined,
         },
         user_id: selectedUser,
         context: {
@@ -294,6 +451,10 @@ export default function OrgAIChat() {
           referenced_people: msgContext?.referenced_people || [],
         },
       });
+
+      // Invalidate board caches so Kanban reflects this action immediately
+      qc.invalidateQueries({ queryKey: [BOOTSTRAP_QUERY_KEY] });
+      qc.invalidateQueries({ queryKey: ['kanban-board'] });
 
       updateActiveSession((s) => ({
         ...s,
@@ -342,6 +503,7 @@ export default function OrgAIChat() {
         next.delete(actionKey);
         return next;
       });
+      setActivityStatus(null);
     }
   }, [selectedUser, updateActiveSession]);
 
@@ -575,7 +737,12 @@ export default function OrgAIChat() {
                         ) : null}
 
                         {/* Action result card */}
-                        {msg.content?.action_result && (
+                        {msg.content?.action_result && msg.content.action_result.type === 'create_meeting' ? (
+                          <CreateMeetingResultCard
+                            data={msg.content.action_result.data}
+                            onPrepare={(title) => sendMessage(`Prepare for ${title}`)}
+                          />
+                        ) : msg.content?.action_result && (
                           <div className={`rounded-xl border px-4 py-3 text-xs ${
                             msg.content.action_result.success
                               ? 'border-dos-success/30 bg-dos-success/10'
@@ -602,6 +769,14 @@ export default function OrgAIChat() {
                               <div className="text-dos-danger">{msg.content.action_result.error}</div>
                             )}
                           </div>
+                        )}
+
+                        {/* Phase 10.1: Meeting prep briefing */}
+                        {msg.content?.meeting_prep && (
+                          <MeetingPrepCard
+                            prep={msg.content.meeting_prep}
+                            eventId={msg.content.meeting_prep.event_id}
+                          />
                         )}
 
                         {msg.content?.suggested_action && (
@@ -647,7 +822,95 @@ export default function OrgAIChat() {
                           </div>
                         )}
 
-                        <AILabel />
+                        {/* Enhancement 3: Confirmation banner for destructive/impactful actions */}
+                        {msg.content?.action_pending_confirm && (
+                          <div className="rounded-xl border border-yellow-400/40 bg-yellow-50/70 px-4 py-3 text-xs space-y-2">
+                            <div className="text-[11px] font-semibold uppercase tracking-wide text-yellow-700">Confirm action</div>
+                            {msg.content.action_pending_confirm.type === 'create_meeting' ? (
+                              <div className="space-y-1 text-dos-text">
+                                <p className="leading-snug">Carrot wants to <strong>schedule a meeting</strong>:</p>
+                                <div className="font-medium">{msg.content.action_pending_confirm.payload?.title}</div>
+                                {msg.content.action_pending_confirm.payload?.start_datetime && (
+                                  <div className="text-dos-muted">
+                                    {new Date(msg.content.action_pending_confirm.payload.start_datetime).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                                    {msg.content.action_pending_confirm.payload?.end_datetime && ` – ${new Date(msg.content.action_pending_confirm.payload.end_datetime).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`}
+                                  </div>
+                                )}
+                                {msg.content.action_pending_confirm.payload?.attendees?.length > 0 && (
+                                  <div className="text-dos-muted">Attendees: {msg.content.action_pending_confirm.payload.attendees.join(', ')}</div>
+                                )}
+                              </div>
+                            ) : (
+                              <p className="text-dos-text leading-snug">
+                                Carrot wants to <strong>{msg.content.action_pending_confirm.type.replace(/_/g, ' ')}</strong>
+                                {msg.content.action_pending_confirm.payload?.name
+                                  ? ` "${msg.content.action_pending_confirm.payload.name}"`
+                                  : msg.content.action_pending_confirm.payload?.title
+                                    ? ` "${msg.content.action_pending_confirm.payload.title}"`
+                                    : ''}. This action is hard to undo.
+                              </p>
+                            )}
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleAction(
+                                  {
+                                    type: msg.content.action_pending_confirm.type,
+                                    payload: msg.content.action_pending_confirm.payload,
+                                    description: `${msg.content.action_pending_confirm.type.replace(/_/g, ' ')} (confirmed)`,
+                                  },
+                                  msg.content,
+                                  `confirm_${i}`
+                                )}
+                                className="px-3 py-1 rounded-lg bg-yellow-500 text-white text-xs font-medium hover:bg-yellow-600 transition-colors"
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => updateActiveSession((s) => ({
+                                  ...s,
+                                  messages: [...(s.messages || []), { role: 'assistant', content: { answer: 'Action cancelled.', referenced_nodes: [], referenced_people: [], suggested_action: null, action_intents: [] } }],
+                                }))}
+                                className="px-3 py-1 rounded-lg border border-dos-border text-dos-muted text-xs hover:text-dos-text transition-colors"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Enhancement 5: Bulk results summary card */}
+                        {msg.content?.bulk_results?.length > 0 && (
+                          <div className="rounded-xl border border-dos-success/30 bg-dos-success/10 px-4 py-3 text-xs space-y-1.5">
+                            <div className="text-[11px] font-semibold uppercase tracking-wide text-dos-success">
+                              {msg.content.bulk_results.length + (msg.content.action_result?.success ? 1 : 0)} tasks created
+                            </div>
+                            {msg.content.action_result?.success && msg.content.action_result.data?.title && (
+                              <div className="text-dos-text font-medium">{msg.content.action_result.data.title}
+                                {msg.content.action_result.data?.ticket_id && (
+                                  <span className="ml-1 text-dos-muted font-normal">· {msg.content.action_result.data.ticket_id}</span>
+                                )}
+                              </div>
+                            )}
+                            {msg.content.bulk_results.map((br, bi) => (
+                              <div key={bi} className={`${br.success ? 'text-dos-text' : 'text-dos-danger'} font-medium`}>
+                                {br.success
+                                  ? <>{br.data?.title}{br.data?.ticket_id && <span className="ml-1 text-dos-muted font-normal">· {br.data.ticket_id}</span>}</>
+                                  : `Failed: ${br.error}`}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="flex items-center gap-2">
+                          <AILabel />
+                          {msg.content?.thinking_ms > 0 && (
+                            <span className="text-[10px] text-dos-muted">
+                              thought for {(msg.content.thinking_ms / 1000).toFixed(1)}s
+                            </span>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -728,6 +991,14 @@ export default function OrgAIChat() {
           </section>
         </div>
       </div>
+
+      {/* Enhancement 2: Lower-left activity indicator */}
+      {activityStatus && (
+        <div className="fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-xl border border-dos-border bg-dos-surface px-3 py-2 shadow-md text-xs text-dos-muted pointer-events-none">
+          <Loader2 size={12} className="animate-spin text-dos-accent" />
+          {activityStatus === 'thinking' ? 'Carrot is thinking… 🥕' : 'Carrot is executing…'}
+        </div>
+      )}
     </div>
   );
 }

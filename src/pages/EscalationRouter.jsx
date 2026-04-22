@@ -5,10 +5,11 @@ import { usePageState } from '../data/usePageState';
 import { useApp } from '../context/AppContext';
 import { PageHeader, AILabel, TaskChip } from '../components/SharedComponents';
 import LoadingPhases from '../components/LoadingPhases';
-import { Copy, Mail, Check, Send, Loader2 } from 'lucide-react';
+import { Copy, Mail, Check, Send, Loader2, ExternalLink } from 'lucide-react';
 import AssistantFab from '../components/AssistantFab';
 import { useWorkspaceViewScope, useLeadershipCapabilities, deptMatches } from '../hooks/useWorkspaceScope';
 import WorkspaceScopeToggle from '../components/WorkspaceScopeToggle';
+import { fetchAuthJSON, API } from '../lib/apiClient';
 
 function ActivityIndicator({ status, daysSince }) {
   const colors = {
@@ -50,6 +51,9 @@ export default function EscalationRouter() {
   const [sendLoading, setSendLoading] = useState(false);
   const [sendError, setSendError] = useState(null);
   const [sendSuccess, setSendSuccess] = useState(null);
+  const [gmailDraftLoading, setGmailDraftLoading] = useState(false);
+  const [gmailDraftUrl, setGmailDraftUrl] = useState(null);
+  const [gmailDraftError, setGmailDraftError] = useState(null);
 
   useEffect(() => {
     if (result?.escalation_message) {
@@ -134,6 +138,8 @@ export default function EscalationRouter() {
     setResult(null);
     setSendError(null);
     setSendSuccess(null);
+    setGmailDraftUrl(null);
+    setGmailDraftError(null);
 
     try {
       const res = await apiPost('/escalation/compute', { task_id: selectedTask });
@@ -169,6 +175,30 @@ export default function EscalationRouter() {
       setSendError(e?.message || 'Could not send email');
     } finally {
       setSendLoading(false);
+    }
+  }
+
+  async function openGmailDraft() {
+    if (!escalationRecipient?.email || !editSubject.trim() || !editMessage.trim()) return;
+    setGmailDraftLoading(true);
+    setGmailDraftError(null);
+    setGmailDraftUrl(null);
+    try {
+      const res = await fetchAuthJSON(`${API}/integrations/gmail/create-escalation-draft`, {
+        method: 'POST',
+        body: JSON.stringify({
+          to_email:       escalationRecipient.email,
+          subject:        editSubject.trim(),
+          body:           editMessage.trim(),
+          escalation_id:  `esc_${selectedTask}_${Date.now()}`,
+        }),
+      });
+      setGmailDraftUrl(res.draft_url);
+      window.open(res.draft_url, '_blank', 'noopener,noreferrer');
+    } catch (e) {
+      setGmailDraftError(e?.message || 'Could not create Gmail draft');
+    } finally {
+      setGmailDraftLoading(false);
     }
   }
 
@@ -393,6 +423,30 @@ export default function EscalationRouter() {
                     )}
                     Send escalation
                   </button>
+
+                  {/* Gmail Draft button — shown when Google is connected */}
+                  {data?.google_integration?.connected && (
+                    <button
+                      type="button"
+                      className="btn-secondary flex items-center gap-1.5 text-xs"
+                      onClick={openGmailDraft}
+                      disabled={
+                        gmailDraftLoading ||
+                        !escalationRecipient?.email ||
+                        !editSubject.trim() ||
+                        !editMessage.trim()
+                      }
+                      title="Save as Gmail draft — opens in a new tab for you to review and send"
+                    >
+                      {gmailDraftLoading ? (
+                        <Loader2 size={12} className="animate-spin" aria-hidden />
+                      ) : (
+                        <ExternalLink size={12} aria-hidden />
+                      )}
+                      {gmailDraftUrl ? 'Open draft again →' : 'Open Gmail Draft →'}
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     className="btn-secondary flex items-center gap-1.5 text-xs"
@@ -402,6 +456,23 @@ export default function EscalationRouter() {
                     {copied ? 'Copied!' : 'Copy message'}
                   </button>
                 </div>
+
+                {/* Gmail draft feedback */}
+                {gmailDraftError && (
+                  <div className="text-xs text-dos-danger bg-dos-danger/10 border border-dos-danger/20 rounded-lg px-2 py-1.5">
+                    Gmail draft failed: {gmailDraftError}
+                  </div>
+                )}
+                {gmailDraftUrl && !gmailDraftError && (
+                  <div className="text-xs text-dos-success bg-dos-success/10 border border-dos-success/20 rounded-lg px-2 py-1.5 flex items-center gap-1.5">
+                    <Check size={11} />
+                    Draft saved in Gmail.{' '}
+                    <a href={gmailDraftUrl} target="_blank" rel="noopener noreferrer" className="underline">
+                      Open →
+                    </a>
+                  </div>
+                )}
+
                 {sendError && (
                   <div className="text-xs text-dos-danger bg-dos-danger/10 border border-dos-danger/20 rounded-lg px-2 py-1.5">
                     {sendError}

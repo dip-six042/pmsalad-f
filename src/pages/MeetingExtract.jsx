@@ -1,6 +1,7 @@
 import React, { useMemo, useState, useCallback } from 'react';
-import { ArrowRight, CheckCircle, Layers, Users } from 'lucide-react';
+import { ArrowRight, CheckCircle, Layers, Users, Calendar, RefreshCw, Link2, ChevronDown, ClipboardList } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import { useWorkspaceData, useMeetingTranscript, apiPost, API } from '../data/useWorkspaceData';
 import { fetchAuthJSON } from '../lib/apiClient';
 import { usePageState } from '../data/usePageState';
@@ -332,6 +333,279 @@ function PushSummary({ result, onDone }) {
   );
 }
 
+// ── Calendar Meetings Panel (Phase 1) ─────────────────────────────────────────
+function CalendarMeetingsPanel({ projects, onExtract, googleConnected }) {
+  const navigate = useNavigate();
+  const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState(null);
+  const [collapsed, setCollapsed] = useState(false);
+  const [linkingId, setLinkingId] = useState(null);
+  const [fetchingDocId, setFetchingDocId] = useState(null);
+  const [expandedPreview, setExpandedPreview] = useState(null);
+
+  const { data: calData, refetch } = useQuery({
+    queryKey: ['calendar-events'],
+    queryFn: () => fetchAuthJSON(`${API}/integrations/calendar/events`),
+    enabled: googleConnected,
+    staleTime: 60_000,
+  });
+
+  const events = calData?.events || [];
+  const synced_at = calData?.synced_at;
+
+  async function handleSync() {
+    setSyncing(true);
+    setSyncError(null);
+    try {
+      await fetchAuthJSON(`${API}/integrations/calendar/sync`, { method: 'POST' });
+      await refetch();
+    } catch (err) {
+      setSyncError(err.message || 'Sync failed');
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  async function handleFetchDoc(google_event_id) {
+    setFetchingDocId(google_event_id);
+    try {
+      await fetchAuthJSON(`${API}/integrations/drive/gemini-docs/${google_event_id}/fetch`, { method: 'POST' });
+      await refetch();
+    } catch { /* ignore */ } finally {
+      setFetchingDocId(null);
+    }
+  }
+
+  async function handleLinkProject(google_event_id, project_id) {
+    setLinkingId(google_event_id);
+    try {
+      await fetchAuthJSON(`${API}/integrations/calendar/link-project`, {
+        method: 'POST',
+        body:   JSON.stringify({ google_event_id, project_id: project_id || null }),
+      });
+      await refetch();
+    } catch { /* ignore */ } finally {
+      setLinkingId(null);
+    }
+  }
+
+  function formatEventTime(start, end) {
+    if (!start) return '';
+    const s = new Date(start);
+    const e = end ? new Date(end) : null;
+    const date = s.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    const time = s.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    const endTime = e ? e.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
+    return `${date} · ${time}${endTime ? ` – ${endTime}` : ''}`;
+  }
+
+  if (!googleConnected) {
+    return (
+      <div className="card border-dos-border/50">
+        <div className="flex items-center gap-2 mb-3">
+          <Calendar size={13} className="text-dos-accent" />
+          <span className="text-xs font-semibold">Calendar Meetings</span>
+        </div>
+        <p className="text-xs text-dos-muted">
+          Connect your Google account in{' '}
+          <a href="/system/settings?tab=integrations" className="text-dos-accent underline">Settings → Integrations</a>{' '}
+          to see your upcoming and recent meetings here.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="card">
+      <div className="flex items-center justify-between mb-3">
+        <button
+          type="button"
+          onClick={() => setCollapsed((v) => !v)}
+          className="flex items-center gap-2 text-xs font-semibold text-dos-text hover:text-dos-accent transition-colors"
+        >
+          <Calendar size={13} className="text-dos-accent shrink-0" />
+          Calendar Meetings
+          <span className="text-dos-muted font-normal">({events.length})</span>
+          <ChevronDown size={12} className={`text-dos-muted transition-transform ${collapsed ? '-rotate-90' : ''}`} />
+        </button>
+        <div className="flex items-center gap-2">
+          {synced_at && (
+            <span className="text-[10px] text-dos-muted">
+              synced {new Date(synced_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={handleSync}
+            disabled={syncing}
+            className="flex items-center gap-1 text-[10px] text-dos-muted hover:text-dos-accent transition-colors disabled:opacity-50"
+          >
+            <RefreshCw size={11} className={syncing ? 'animate-spin' : ''} />
+            {syncing ? 'Syncing…' : 'Sync'}
+          </button>
+        </div>
+      </div>
+
+      {syncError && <p className="text-[10px] text-red-500 mb-2">{syncError}</p>}
+
+      {!collapsed && (
+        events.length === 0 ? (
+          <div className="text-xs text-dos-muted text-center py-4">
+            No meetings found in the last 7 days + next 30 days.{' '}
+            <button type="button" onClick={handleSync} className="text-dos-accent underline">Sync now</button>
+          </div>
+        ) : (
+          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+            {events.map((ev) => {
+              const isPast     = ev.is_past;
+              const isHost     = ev.is_host;
+              const hasDoc     = ev.has_gemini_doc;
+              const canExtract = isPast && isHost && hasDoc;
+
+              return (
+                <div
+                  key={ev.google_event_id}
+                  className={`flex items-start gap-3 p-2.5 rounded-lg border transition-colors ${
+                    canExtract ? 'border-dos-accent/30 bg-dos-accent/5' : 'border-dos-border/40 bg-dos-surface2/40'
+                  }`}
+                >
+                  {/* Status dot */}
+                  <div className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
+                    !isPast ? 'bg-blue-400' : hasDoc ? 'bg-green-400' : 'bg-dos-muted/40'
+                  }`} />
+
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-xs font-medium text-dos-text truncate leading-tight">{ev.title}</span>
+                      {/* Status chip */}
+                      <span className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full shrink-0 ${
+                        !isPast
+                          ? 'text-blue-600 bg-blue-500/10'
+                          : hasDoc
+                            ? 'text-green-600 bg-green-500/10'
+                            : 'text-dos-muted bg-dos-surface2'
+                      }`}>
+                        {!isPast ? 'Upcoming' : hasDoc ? 'Gemini Data' : 'No Gemini Data'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[10px] text-dos-muted">{formatEventTime(ev.start, ev.end)}</span>
+                      {/* Host badge */}
+                      <span className={`text-[9px] px-1.5 py-0.5 rounded-full ${
+                        isHost ? 'text-dos-accent bg-dos-accent/10' : 'text-dos-muted bg-dos-surface2'
+                      }`}>
+                        {isHost ? 'You (host)' : ev.organizer_email?.split('@')[0] || 'Unknown host'}
+                      </span>
+                      {/* Attendee count */}
+                      {ev.attendees?.length > 0 && (
+                        <span className="text-[10px] text-dos-muted flex items-center gap-0.5">
+                          <Users size={9} />
+                          {ev.attendees.length}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Project link */}
+                    <div className="flex items-center gap-1.5">
+                      <Link2 size={10} className="text-dos-muted shrink-0" />
+                      <select
+                        value={ev.project_id || ''}
+                        onChange={(e) => handleLinkProject(ev.google_event_id, e.target.value || null)}
+                        disabled={linkingId === ev.google_event_id}
+                        className="text-[10px] bg-transparent border-none outline-none text-dos-muted hover:text-dos-text cursor-pointer max-w-[180px] truncate"
+                      >
+                        <option value="">No project linked</option>
+                        {projects.map((p) => (
+                          <option key={p.id} value={p.id}>{p.name}</option>
+                        ))}
+                      </select>
+                      {ev.suggested_project_id && !ev.project_id && (
+                        <button
+                          type="button"
+                          onClick={() => handleLinkProject(ev.google_event_id, ev.suggested_project_id)}
+                          className="text-[9px] text-dos-accent underline"
+                          title={`Suggested match (${Math.round((ev.suggestion_confidence || 0) * 100)}% confidence)`}
+                        >
+                          Suggest: {projects.find((p) => p.id === ev.suggested_project_id)?.name}
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Email signal: next steps preview */}
+                    {ev.next_steps_preview?.length > 0 && (
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => setExpandedPreview(
+                            expandedPreview === ev.google_event_id ? null : ev.google_event_id
+                          )}
+                          className="flex items-center gap-1 text-[9px] text-green-600 hover:text-green-700 transition-colors"
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-green-500 inline-block" />
+                          Gemini notes ready · {ev.next_steps_preview.length} next steps
+                          <ChevronDown size={9} className={`transition-transform ${expandedPreview === ev.google_event_id ? 'rotate-180' : ''}`} />
+                        </button>
+                        {expandedPreview === ev.google_event_id && (
+                          <div className="mt-1.5 space-y-0.5 pl-3 border-l border-green-500/30">
+                            {ev.next_steps_preview.map((s, i) => (
+                              <div key={i} className="text-[9px] text-dos-muted leading-tight">
+                                <span className="text-dos-text font-medium">{s.assignee_name}:</span>{' '}
+                                {s.task_text}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Action buttons */}
+                  <div className="flex flex-col gap-1 shrink-0">
+                    {canExtract && (
+                      <button
+                        type="button"
+                        onClick={() => onExtract(ev)}
+                        className="text-[10px] font-semibold text-white bg-dos-accent hover:bg-dos-accent/90 rounded-lg px-2.5 py-1.5 transition-colors"
+                      >
+                        Extract
+                      </button>
+                    )}
+                    {isPast && isHost && !hasDoc && (
+                      <button
+                        type="button"
+                        onClick={() => handleFetchDoc(ev.google_event_id)}
+                        disabled={fetchingDocId === ev.google_event_id}
+                        className="text-[10px] text-dos-muted hover:text-dos-accent transition-colors disabled:opacity-50 flex items-center gap-1"
+                        title="Search Drive for Gemini meeting notes"
+                      >
+                        <RefreshCw size={9} className={fetchingDocId === ev.google_event_id ? 'animate-spin' : ''} />
+                        Find Doc
+                      </button>
+                    )}
+                    {!isPast && (
+                      <button
+                        type="button"
+                        onClick={() => navigate('/org-ai', { state: { prefill: `Prepare me for ${ev.title}` } })}
+                        className="text-[10px] text-blue-600 hover:text-blue-700 transition-colors flex items-center gap-1"
+                        title="Get AI prep briefing"
+                      >
+                        <ClipboardList size={9} />
+                        Prepare
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )
+      )}
+    </div>
+  );
+}
+
+// ── MeetingExtract (main page) ─────────────────────────────────────────────────
 export default function MeetingExtract() {
   const { data } = useWorkspaceData();
   const { currentUserId, selectedProjectId, setSelectedProjectId } = useApp();
@@ -363,6 +637,76 @@ export default function MeetingExtract() {
   const [pushResult, setPushResult] = useState(null);
   const [pushLoading, setPushLoading] = useState(false);
   const [error, setError] = useState(null);
+
+  const [calExtractLoading, setCalExtractLoading] = useState(false);
+  const [calExtractError,  setCalExtractError]  = useState(null);
+
+  // When the user clicks [Extract] on a calendar event, fetch the Gemini transcript
+  // from Drive and pre-fill the transcript form.
+  const handleCalendarExtract = useCallback(async (calEvent) => {
+    if (calEvent.project_id) setSelectedProjectId(calEvent.project_id);
+    setUseCustom(true);
+    setResult(null);
+    setApprovedItems(new Set());
+    setItemEdits({});
+    setPushResult(null);
+    setCalExtractError(null);
+
+    const header = `[Meeting: ${calEvent.title}]\n[Date: ${calEvent.start}]\n[Attendees: ${(calEvent.attendees || []).map((a) => a.display_name || a.email).join(', ')}]\n\n`;
+
+    if (!calEvent.has_gemini_doc) {
+      setCustomTranscript(`${header}Paste the meeting transcript here.`);
+      return;
+    }
+
+    setCalExtractLoading(true);
+    try {
+      const eventId = calEvent.google_event_id;
+
+      // Fetch transcript and notes in parallel
+      const [txRes, notesRes] = await Promise.allSettled([
+        fetchAuthJSON(`${API}/integrations/drive/gemini-docs/${eventId}/transcript`),
+        fetchAuthJSON(`${API}/integrations/drive/gemini-docs/${eventId}/notes`),
+      ]);
+
+      const transcriptText = txRes.status === 'fulfilled' ? (txRes.value?.transcript_text || '') : '';
+      const notesData      = notesRes.status === 'fulfilled' ? notesRes.value : null;
+
+      if (!transcriptText) {
+        // Doc exists but no transcript tab — try fetching from Drive directly
+        try {
+          await fetchAuthJSON(`${API}/integrations/drive/gemini-docs/${eventId}/fetch`, { method: 'POST' });
+          const retried = await fetchAuthJSON(`${API}/integrations/drive/gemini-docs/${eventId}/transcript`);
+          const txt = retried?.transcript_text || '';
+          setCustomTranscript(txt ? `${header}${txt}` : `${header}Paste the meeting transcript here.`);
+          return;
+        } catch {
+          setCustomTranscript(`${header}Paste the meeting transcript here.`);
+          return;
+        }
+      }
+
+      // Build context prefix from Gemini Notes summary + next steps
+      let prefix = '';
+      if (notesData?.summary) {
+        prefix += `=== Gemini Summary ===\n${notesData.summary}\n\n`;
+      }
+      if (notesData?.next_steps?.length) {
+        prefix += `=== Suggested Next Steps ===\n`;
+        prefix += notesData.next_steps.map((s) => `→ ${s.assignee}: ${s.task}`).join('\n');
+        prefix += '\n\n=== Full Transcript ===\n';
+      }
+
+      setCustomTranscript(`${header}${prefix}${transcriptText}`);
+    } catch (err) {
+      setCalExtractError(err.message || 'Failed to load Gemini doc');
+      setCustomTranscript(`${header}Paste the meeting transcript here.`);
+    } finally {
+      setCalExtractLoading(false);
+    }
+  }, [setSelectedProjectId, setUseCustom, setCustomTranscript, setResult, setApprovedItems, setItemEdits]);
+
+  const googleConnected = data?.google_integration?.connected === true;
 
   const { data: meetingData } = useMeetingTranscript(selectedMeeting);
   const projectId = selectedProjectId || (data?.projects?.[0]?.id) || null;
@@ -615,6 +959,13 @@ export default function MeetingExtract() {
       />
 
       <div className="flex-1 overflow-y-auto p-6 lg:p-8 w-full min-w-0 space-y-4">
+        {/* Calendar meetings panel */}
+        <CalendarMeetingsPanel
+          projects={projects}
+          googleConnected={googleConnected}
+          onExtract={handleCalendarExtract}
+        />
+
         {/* Input */}
         {!pushResult && (
           <div className="card">
@@ -657,13 +1008,24 @@ export default function MeetingExtract() {
                 ))}
               </select>
             ) : (
-              <textarea
-                value={customTranscript}
-                onChange={(e) => setCustomTranscript(e.target.value)}
-                placeholder="Paste your meeting transcript here…"
-                rows={6}
-                className="input-field mb-3 resize-y"
-              />
+              <>
+                {calExtractLoading && (
+                  <div className="flex items-center gap-2 text-xs text-dos-muted mb-2">
+                    <RefreshCw size={11} className="animate-spin" />
+                    Loading Gemini transcript from Drive…
+                  </div>
+                )}
+                {calExtractError && (
+                  <p className="text-[10px] text-red-500 mb-2">{calExtractError}</p>
+                )}
+                <textarea
+                  value={customTranscript}
+                  onChange={(e) => setCustomTranscript(e.target.value)}
+                  placeholder="Paste your meeting transcript here…"
+                  rows={6}
+                  className="input-field mb-3 resize-y"
+                />
+              </>
             )}
 
             {meetingData && !useCustom && (

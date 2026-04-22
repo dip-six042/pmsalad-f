@@ -1002,7 +1002,7 @@ export default function KanbanBoard() {
                 <LayoutList size={12} /> List
               </button>
               <Link
-                to={`/execution/map?project_id=${effectiveProjectId || ''}&from=workspace`}
+                to={`/execution/map?project_id=${effectiveProjectId || ''}&from=workspace&mode=personal`}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium text-dos-muted hover:text-dos-text transition-colors"
                 title="My project map"
               >

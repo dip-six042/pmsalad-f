@@ -13,8 +13,10 @@ export default function RoleRouteGuard({ children }) {
   const { currentUserId } = useApp();
   const { data } = useWorkspaceData();
   const isWorkspaceOwner = isPerWorkspaceOwner(currentUserId, data?.projects || []);
+  // Phase 0: use backend-computed gate (owner OR calendar organizer in Phase 1)
+  const meetingsAiEnabled = data?.meetings_ai?.enabled === true;
 
-  if (!isRouteAllowed(workspaceRole, location.pathname, { isWorkspaceOwner })) {
+  if (!isRouteAllowed(workspaceRole, location.pathname, { isWorkspaceOwner, meetingsAiEnabled })) {
     return <Navigate to="/" replace />;
   }
 

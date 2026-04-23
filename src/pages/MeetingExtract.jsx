@@ -586,7 +586,7 @@ function CalendarMeetingsPanel({ projects, onExtract, googleConnected }) {
                     {!isPast && (
                       <button
                         type="button"
-                        onClick={() => navigate('/org-ai', { state: { prefill: `Prepare me for ${ev.title}` } })}
+                        onClick={() => navigate('/intelligence/assistant', { state: { prefill: `Prepare me for ${ev.title}` } })}
                         className="text-[10px] text-blue-600 hover:text-blue-700 transition-colors flex items-center gap-1"
                         title="Get AI prep briefing"
                       >
